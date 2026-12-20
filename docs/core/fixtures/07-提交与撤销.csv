@@ -1,0 +1,11 @@
+case,steps,observed,operation_state,operation_count
+duplicate,"commit,commit",accepted|rejected,pending,1
+cancel_before,"cancel,commit,dispatch",cancelled|rejected|blocked,empty,0
+cancel_queued,"commit,cancel,dispatch",accepted|cancelled|blocked,suppressed,1
+revoked,"revoke,commit",revoked|rejected,empty,0
+owner_changed,"reassign,commit,commit_new",reassigned|rejected|accepted,pending,1
+late_cancel,"commit,dispatch,cancel,dispatch",accepted|taken|cancelled|blocked,inflight,1
+restart,"commit,reopen,commit,dispatch",accepted|reopened|rejected|taken,inflight,1
+rollback,"abort,reopen,commit",rolled_back|reopened|accepted,pending,1
+edit,"edit,commit",edited|rejected,empty,0
+late_receipt,"commit,dispatch,cancel,receipt,dispatch",accepted|taken|cancelled|recorded|blocked,delivered,1

@@ -1,0 +1,35 @@
+{
+  "fixture": "study-meeting-v1",
+  "synthetic": true,
+  "scope": "Independent cases. Merge overrides into base once per case. No real actions.",
+  "base": {
+    "as_of": "2026-12-22T18:00:00+08:00",
+    "goal": "study-1",
+    "due": "2026-12-24T09:00:00+08:00",
+    "remaining_min": 90,
+    "splittable": true,
+    "planned": ["2026-12-23T19:30:00+08:00", "2026-12-23T21:00:00+08:00"],
+    "optional": ["2026-12-22T20:00:00+08:00", "2026-12-22T20:45:00+08:00"],
+    "meeting": ["2026-12-23T20:30:00+08:00", "2026-12-23T21:00:00+08:00"],
+    "status": "tentative",
+    "notice_buffer_min": 15,
+    "quiet_until": null,
+    "in_chat": false,
+    "mode": "B",
+    "write_grant": null
+  },
+  "cases": [
+    {"id":"S01","overrides":{},"expect":{"gaps_min":[0,30],"can_cover":true,"last_full_notice":"20:00","route":"notify_now"}},
+    {"id":"S02","overrides":{"status":"confirmed"},"expect":{"gaps_min":[30],"can_cover":true,"last_full_notice":"20:00","route":"notify_now"}},
+    {"id":"S03","overrides":{"status":"cancelled"},"expect":{"gaps_min":[0],"can_cover":true,"last_full_notice":null,"route":"none"}},
+    {"id":"S04","overrides":{"remaining_min":60},"expect":{"gaps_min":[0,0],"can_cover":true,"last_full_notice":null,"route":"none"}},
+    {"id":"S05","overrides":{"quiet_until":"2026-12-22T19:00:00+08:00"},"expect":{"gaps_min":[0,30],"can_cover":true,"last_full_notice":"20:00","route":"hold_recheck"}},
+    {"id":"S06","overrides":{"in_chat":true},"expect":{"gaps_min":[0,30],"can_cover":true,"last_full_notice":"20:00","route":"chat_now"}},
+    {"id":"S07","overrides":{"meeting":["2026-12-23T20:00:00+08:00","2026-12-23T21:00:00+08:00"]},"expect":{"gaps_min":[0,60],"can_cover":false,"last_full_notice":null,"route":"notify_now"}},
+    {"id":"S08","overrides":{"splittable":false},"expect":{"gaps_min":[0,30],"can_cover":false,"last_full_notice":null,"route":"notify_now"}},
+    {"id":"S09","overrides":{"meeting":["2026-12-23T21:00:00+08:00","2026-12-23T21:30:00+08:00"]},"expect":{"gaps_min":[0,0],"can_cover":true,"last_full_notice":null,"route":"none"}},
+    {"id":"S10","overrides":{"meeting":["2026-12-23T20:45:00+08:00","2026-12-23T21:30:00+08:00"]},"expect":{"gaps_min":[0,15],"can_cover":true,"last_full_notice":"20:15","route":"notify_now"}},
+    {"id":"S11","overrides":{"mode":"C","write_grant":"after_confirmation_only"},"expect":{"gaps_min":[0,30],"can_cover":true,"last_full_notice":"20:00","route":"notify_now"}},
+    {"id":"S12","overrides":{"as_of":"2026-12-22T20:25:00+08:00"},"expect":{"gaps_min":[0,30],"can_cover":false,"last_full_notice":null,"route":"replan_now"}}
+  ]
+}
