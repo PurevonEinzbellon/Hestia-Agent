@@ -1,0 +1,30 @@
+{
+  "retransmit": {
+    "principal": "actor-a",
+    "inputs": ["create", "create", "query"],
+    "expected": {
+      "receipts": ["accepted", "accepted"],
+      "new_tasks": 1,
+      "handoffs": 0
+    }
+  },
+  "cancel_first": {
+    "principal": "actor-a",
+    "inputs": ["cancel", "create", "create", "query"],
+    "expected": {
+      "receipts": ["blocked"],
+      "new_tasks": 0,
+      "handoffs": 0
+    }
+  },
+  "handoff_first": {
+    "principal": "actor-a",
+    "inputs": ["create", "handoff", "cancel", "create", "query"],
+    "expected": {
+      "receipts": ["accepted", "blocked", "unknown"],
+      "new_tasks": 1,
+      "handoffs": 1,
+      "next_step": "reconcile_original"
+    }
+  }
+}

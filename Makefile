@@ -1,0 +1,12 @@
+# GNU Make 3.81. Keep orchestration in the portable Python entry point.
+targets = check check-docs check-core check-contracts check-integration check-replay check-all doctor install-tools bootstrap format run-core
+targets += check-boundaries bootstrap-macos check-macos bootstrap-android check-android
+targets += check-risks probe-macos-window
+targets += check-handoff probe-ci-fault
+.PHONY: $(targets)
+$(targets):
+	@python3 -IB scripts/dev.py $@
+
+.PHONY: verify-baseline
+verify-baseline:
+	@python3 -IB scripts/verify_baseline.py

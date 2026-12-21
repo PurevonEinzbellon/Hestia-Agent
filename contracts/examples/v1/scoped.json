@@ -1,0 +1,31 @@
+{
+  "create": {
+    "protocol_version": 1,
+    "kind": "create_request",
+    "request_id": "request-01",
+    "intent_ids": ["intent-01", "intent-02"],
+    "occurred_at": "2026-12-22T08:00:00+08:00"
+  },
+  "cancel": {
+    "protocol_version": 1,
+    "kind": "cancel_request",
+    "request_id": "control-02",
+    "target_request_id": "request-01",
+    "scope": "one_intent",
+    "intent_id": "intent-01",
+    "occurred_at": "2026-12-22T08:05:00+08:00"
+  },
+  "control": {
+    "protocol_version": 1,
+    "kind": "control_receipt",
+    "request_id": "control-02",
+    "receipt_id": "receipt-02",
+    "target_request_id": "request-01",
+    "scope": "one_intent",
+    "intent_id": "intent-01",
+    "control_version": 1,
+    "control_epoch": 2,
+    "control_status": "block_recorded",
+    "received_at": "2026-12-22T00:05:01Z"
+  }
+}

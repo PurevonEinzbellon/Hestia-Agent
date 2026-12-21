@@ -1,12 +1,12 @@
 # Hestia M0C · 测试与自动检查
 
-**关联主文档 v0.27 · 2026-12-22 · 工程定案，产品未实施**　[主文档](../项目设计文档.md#m0) · [M0A 技术栈与进程边界](M0A-技术栈与进程边界.md) · [M0B 仓库与开发规约](M0B-仓库与开发规约.md) · [M0D 选型实测与开工顺序](M0D-选型实测与开工顺序.md)
+**关联主文档 v0.27 · 2026-12-22 · 工程定案 · [M0.4 开发记录](M0.4-风险探针与选型记录.md)**　[主文档](../项目设计文档.md#m0) · [M0A 技术栈与进程边界](M0A-技术栈与进程边界.md) · [M0B 仓库与开发规约](M0B-仓库与开发规约.md) · [M0D 选型实测与开工顺序](M0D-选型实测与开工顺序.md)
 
 <a id="entry"></a>
 
 ## 同一套检查，本地先跑，GitHub 复跑
 
-**以下是将来实现的命令契约，本次仅更新设计。** 当前工作区没有产品 Makefile、Python 项目或 Actions 工作流。M0 第一个工程变更建立入口和 CI，不等客户端做完再补。
+**下表是完整目标，不是已通过列表。** M0.1 已提供 `make install-tools`、`doctor`、`bootstrap`、`check`、`check-docs`、`check-core`、`check-contracts`、`check-all` 与 `format`。M0.2 加入 `make run-core`、`check-integration`、`check-replay`。M0.3 增加 `check-boundaries`、`bootstrap-macos`、`bootstrap-android` 与两端检查。M0.4 增加 `check-risks` 和独立手动目标 `probe-macos-window`。M0.5 加入 `check-handoff`、独立复核入口和故障演示。[当前计划](../../tools/checks.toml)覆盖 G01–G14，portable 不代跑平台检查。未接入的目标没有成功占位。见[运行说明](../../README.md)。
 
 | 目标 | 作用 | 失败语义 |
 |---|---|---|
@@ -14,8 +14,13 @@
 | `make bootstrap` | 首次按锁准备本地开发及测试依赖；只写项目环境和开发缓存 | 无锁、锁不一致或缺少指定解释器时说明原因；不自动更新依赖版本 |
 | `make check` | 默认离线：文档、分层、格式、静态类型、契约、单元、临时库集成与回放，含 B0 负对照 | 无测试、遗漏必测类别、锁漂移、意外跳过、泄漏或用例失败均非成功 |
 | `make check-docs / check-core / check-contracts / check-replay` | 上一行的四个可单跑目标；斜杠表示替换目标名 | 子集通过不等于全套通过 |
+| `make verify-baseline` | 两次独立导出同一提交并从零准备，离线执行全套，核对语义和清理 | 只验证本地，不生成云端证明 |
+| `make check-handoff` | 汇总状态、证据比对和隔离清理 | 缺项不得假通过 |
+| `make probe-ci-fault` | 仅对照试验，向正常 X1 判定器提供错误替身 | 预期失败；必须核实失败来源和十条差异 |
+| `make check-risks` | 通用检查内的 G11 登记、跨进程和合成对照 | 不能用本地回放替代真机或异网实测 |
+| `make probe-macos-window` | 仅手动，图形会话中执行 AppKit 关窗和计时正反对照 | 不纳入 check、check-all 或 Actions；窗口未关闭、计时顺序或交接次数错误均失败 |
 | `make check-macos` | Mac 包、Swift 消费方、内置辅助程序、签名结构与隔离启动 | 适用的构建缺失要失败；无完整 Xcode 时可单报命令行探针，不判产品包通过 |
-| `make check-android` | 运行 Wrapper 的本地 JVM 契约、lint 和调试构建；正式端内存储和后台表现另测 | 不能把 Gradle 下载成功当作构建通过 |
+| `make check-android` | M0.3 只编译 Kotlin/JVM 消费方、核对投影；有 Android 工程后再加入 Wrapper、lint 和调试构建 | 不能把 Gradle 下载成功当作构建通过 |
 | `make check-all` | 运行本提交声明的全部常规目标，提前列出需要的工具链 | 有适用项却缺环境则报告未完成；不要求每位开发者在本机模拟 GitHub 平台 |
 | `make run-core` | 以隔离开发目录启动独立 Core，默认禁用真实接收端 | 不随测试套件启动常驻服务，不注册登录项 |
 | `make format` | 显式整理源码，非检查入口 | CI 只检查，不修改 PR 或自动提交 |
@@ -46,6 +51,8 @@ Makefile 兼容本机已有 Make 3.81，仅做参数和退出码转发。逻辑�
 
 ## B0：怎样证明测试确实能抓到错
 
+M0.2 已执行以下 X1 部分和扩充检查，见[实测明细](M0.2-X1-实测.csv)与[证据边界](M0.2-受理控制与回放.md)。以下仍是整个 B0 的判据，不表示已通过 B0。
+
 1. **固定答案，独立产生输入。** 读取 [X1 的预期](../review/R3-跨模块回放与验收.md#replay)，由测试端独立排列 N 原始创建、D 同号重传、X 本人有效取消、S 本地模拟交接、B 关闭重开，限制 N 早于 D 和 S。比较序列集合、每条状态与受限效果，不只比行数。产品路径不能读期望列。
 2. **正向**：40 条各自从空库开始；预期 10 条创建前已拦、15 条已建后取消、15 条交接在先；取消在先仍交接为 0。再重新创建隔离目录跑一遍。只比较业务语义，不比较耗时、临时路径和随机标识。
 3. **负向**：只在测试夹具替换成“取消仅更新已有任务”的错误实现。同一判定器必须报告 10 条过期提交，并能定位到具体顺序。案例在“正确识别故障”时通过。未发现、差异数不符或错误实现混入正常构建都失败。绝不在正式 Core 暴露关闭保护的开关。
@@ -56,13 +63,14 @@ Makefile 兼容本机已有 Make 3.81，仅做参数和退出码转发。逻辑�
 
 ## GitHub Actions 的执行图
 
-工作流计划放在实际仓库根 `.github/workflows/check.yml`。事件用 `pull_request`、向 `main` 的 `push` 与常规检查的手动触发。GitHub 执行是 D63 的独立证据，不把本地结果伪装成云端成功。本次没有推送、创建工作流或改远端设置。
+[工作流定义](../../.github/workflows/check.yml) 已落在内层项目根。事件用 `pull_request`、向 `main` 或两个 M0.5 专用取证分支的 `push` 与常规检查的手动触发。GitHub 执行是 D63 的独立证据，不把本地结果伪装成云端成功。M0.3 的定义已纳入 macos 和 android，gate 同时要求 plan 和三个作业成功。M0.5 的正反流程及结果见[基线交接](M0.5-基线验收与交接.md)，不上传构建产物。
 
 ```mermaid
 flowchart TB
     T["同一提交 · 读取阶段和必需目标"] --> L["Linux · make check"]
-    T --> M["macOS · make check-macos"]
-    T --> A["Linux / JDK · make check-android"]
+    L --> M["macOS · make check-macos"]
+    L --> A["Linux / JDK · make check-android"]
+    T --> G
     L --> G["gate · 按计划逐项核验"]
     M --> G
     A --> G
@@ -74,7 +82,7 @@ flowchart TB
 | plan | 所有触发 | 校验清单、目标、基线阶段。PR 同时看目标分支和本次变更，删除已启用的测试或收紧检查范围需显式复核，不允许“删目录即跳过” |
 | portable | 从第一个工程变更开始 | Ubuntu：按锁准备，执行 `make check`。失败不得被平台作业成功覆盖 |
 | macos | M0 打包目标首次纳入后必跑，最晚 B0；之后持续 | macOS arm64：运行同一受理回放、Swift 消费样例及 `make check-macos`。命令行临时签名验结构，不在 PR 使用发布身份 |
-| android | Kotlin 消费模块首次纳入后必跑；尚未创建时明示不适用，最晚 M5 前必须启用 | JDK 17，校验 Wrapper 与依赖，执行 `make check-android`；未接入前 portable 仍检验两端投影样例 |
+| android | Kotlin 消费模块首次纳入后必跑；尚未创建时明示不适用，最晚 M5 前必须启用 | JDK 17，校验编译器与依赖摘要，执行 `make check-android`；当前仅验证 Kotlin/JVM 消费模块，未验 Android 构建 |
 | gate | 汇总使用 `needs` 和 `always()` | 按计划对照所有作业结果；计划失败、适用作业缺失、失败、取消、意外跳过均不得放行。无条件成功的汇总无效。整个工作流没运行也没有通过证明 |
 
 **开工时序**：0.1 先落公共检查和失败用例，再加入各目标；0.5 前要有真实 GitHub 记录，至少覆盖同一次提交的 portable、已适用的 macos 及汇总。尚无可运行的 Kotlin 工程时明确标“只验投影，未验 Android 编译”。没有 GitHub 执行证据可继续独立开发，不能将 V160 和 B0 记为完整通过。对保护分支建议仅要求稳定名称的汇总检查，待实际仓库设置落实后才声称强制执行。
