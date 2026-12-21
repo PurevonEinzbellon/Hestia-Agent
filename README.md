@@ -1,6 +1,6 @@
 # Hestia Agent
 
-**M0.5：工程基线与交接。** 这里是包含 `docs/` 的项目根。可验证源码和冻结态受理路径、Swift 与 Kotlin/JVM 的状态解释和合成数据出口。可手动验证 Mac 关窗后计时。没有日用 App、手机接入、模型调用或常驻服务。见[项目设计文档](docs/项目设计文档.md#m0)、[开工顺序](docs/engineering/M0D-选型实测与开工顺序.md#start)与[本阶段开发记录](docs/engineering/M0.5-基线验收与交接.md)。
+**M0.5：G01–G14 和 B0 工程基线已通过。** 这里是包含 `docs/` 的项目根。可验证源码和冻结态受理路径、Swift 与 Kotlin/JVM 的状态解释和合成数据出口。可手动验证 Mac 关窗后计时。没有日用 App、手机接入、模型调用或常驻服务。见[项目设计文档](docs/项目设计文档.md#m0)、[开工顺序](docs/engineering/M0D-选型实测与开工顺序.md#start)与[本阶段开发记录](docs/engineering/M0.5-基线验收与交接.md)。
 
 ## 从空目录准备
 
@@ -20,9 +20,11 @@ make check
 
 ## M0.5 复核
 
+被验提交 [fcc0f5b](https://github.com/PurevonEinzbellon/Hestia-Agent/commit/fcc0f5b6b81970e5714ea0481e8f148c9e9709e4) 两次独立准备均通过 162 项测试，双端各通过 30 组投影。[正常运行](https://github.com/PurevonEinzbellon/Hestia-Agent/actions/runs/50923210381)在平台取消后原提交重试通过；[故障运行](https://github.com/PurevonEinzbellon/Hestia-Agent/actions/runs/50923174655)捕获 10 条过期交接并拒绝放行。
+
 - `make verify-baseline`：在干净提交上，两次从零准备并执行离线 `check-all`，比较语义证据后清理临时检出。准备阶段会联网下载工具和依赖。需满足下方两个平台的条件。不会推送或启动实机探针。
 - `make check-handoff` 单独检查证据比较、清理和汇总失败路径。`make probe-ci-fault` 是独立故障演示，刻意让错误替身接受正常判定，预期失败；不属于常规通过集。
-- 同一 SHA 的真实 GitHub 结果与本地检查分开记，见[验收与回退](docs/engineering/M0.5-基线验收与交接.md)。
+- 同一 SHA 的真实 GitHub 结果与本地检查分开记，见[验收与回退](docs/engineering/M0.5-基线验收与交接.md)。复跑验收对象时应检出记录中的完整 SHA，而不是用最新分支名替代。
 
 ## M0.4 风险检查
 
@@ -64,7 +66,7 @@ make check-replay
 - [合法样例](contracts/examples/v1/valid.json) 与[拒绝样例](contracts/examples/v1/invalid.json)：拒绝例按 `id` 定位；有 `raw` 的必须原样编码，不能先转成字典丢掉重复键。错误只返回稳定分类。
 - [三种顺序的预期](contracts/examples/v1/scenarios.json) 引用同一创建请求。重传不增加任务，取消在先不交接，交接在先只核对原操作。[局部控制样例](contracts/examples/v1/scoped.json) 只取消指定意图。主体由测试会话限定，不从命令载荷取得。
 - [双端投影](contracts/examples/v1/projections.json) 从已限定对象的合成回执生成；[公共对照](scripts/consumers.py)分别交给 Swift 和 Kotlin/JVM。锁屏只验证文案，模型只验白名单模拟记录。
-- [常规工作流](.github/workflows/check.yml) 定义 plan、portable、macos、android 和 gate。实际 GitHub 运行与本地检查分别取证，未运行不视为通过。
+- [常规工作流](.github/workflows/check.yml) 定义 plan、portable、macos、android 和 gate。实际 GitHub 运行与本地检查分别取证。专用故障分支的红灯必须与记录中的 X1 反例对应，不能将基础设施故障算作负对照成功。
 
 ## 失败与清理
 
