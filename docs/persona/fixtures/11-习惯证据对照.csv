@@ -1,0 +1,21 @@
+example,weeks,raw,naive,support,initiated,opposed,unknown,state,reuse
+single,S,1,0,1,1,0,0,candidate,0
+one_burst,Srrr,4,1,1,1,0,0,candidate,0
+self_loop,M M M M M M,6,1,0,0,0,0,none,0
+echo_only,E E E E E E,6,1,0,0,0,0,none,0
+wrong_context,L L L L L L,6,1,0,0,0,0,none,0
+mixed,S U C S,3,1,3,2,0,1,active,1
+not_enough_origins,S C C,3,1,3,1,0,0,candidate,0
+spaced,S C S,3,1,3,2,0,0,active,1
+silence,S U S U U S U,3,1,3,3,0,4,candidate,0
+unknown,S U U U U C U S,3,1,3,2,0,5,candidate,0
+counter,S O S S,3,1,3,3,1,0,active,1
+bad_fit,S O O S S,3,1,3,3,2,0,candidate,0
+late_no,S C S O,3,0,3,2,1,0,hold,0
+late_veto,S C S B,3,0,3,2,0,0,blocked,0
+once,S C S T,3,0,3,2,0,0,active,0
+expiry,S C S - - - - - -,2,0,2,1,0,0,candidate,0
+erased,S C S D,2,0,2,1,0,0,candidate,0
+explicit,Y,0,1,0,0,0,0,explicit,1
+veto_wins,S C S B S S S,3,0,3,2,0,0,blocked,0
+explicit_return,S C S B Y,3,1,3,2,0,0,explicit,1

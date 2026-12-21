@@ -1,0 +1,97 @@
+{
+  "columns": [
+    "item",
+    "decision",
+    "privacy",
+    "mode",
+    "context",
+    "fresh"
+  ],
+  "items": [
+    [
+      "weather",
+      "leave",
+      "private",
+      "inline",
+      "v1",
+      true
+    ],
+    [
+      "traffic",
+      "leave",
+      "private",
+      "inline",
+      "v1",
+      true
+    ],
+    [
+      "weekly",
+      "week",
+      "private",
+      "inbox",
+      "v3",
+      true
+    ],
+    [
+      "milestone",
+      "week",
+      "private",
+      "inbox",
+      "v3",
+      true
+    ],
+    [
+      "submit",
+      "submit",
+      "private",
+      "fixed",
+      "v1",
+      true
+    ],
+    [
+      "expo",
+      "chat",
+      "private",
+      "chat_only",
+      "v1",
+      true
+    ],
+    [
+      "stale",
+      "leave",
+      "private",
+      "inline",
+      "v0",
+      false
+    ],
+    [
+      "account",
+      "leave",
+      "restricted",
+      "inline",
+      "v1",
+      true
+    ]
+  ],
+  "excluded": {
+    "expo": "no_chat_gap",
+    "stale": "outdated"
+  },
+  "expected": [
+    [
+      "account"
+    ],
+    [
+      "milestone",
+      "weekly"
+    ],
+    [
+      "submit"
+    ],
+    [
+      "traffic",
+      "weather"
+    ]
+  ],
+  "permutations_checked": 40320
+}

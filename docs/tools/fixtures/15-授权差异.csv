@@ -1,0 +1,17 @@
+case,origin,account,purpose,effect,fields,recipient,cost,trust,fresh,scope,transport,disabled,expected,observed
+eligible,known,personal,rain,read,city,weather,within,verified,yes,weather_at_city,same,no,allow,allow
+limited_fields,known,personal,rain,read,city_and_time,weather,within,verified,yes,weather_at_city,same,no,allow,allow
+fine_location,known,personal,rain,read,gps,weather,within,verified,yes,weather_at_city,same,no,ask,ask
+other_target,known,personal,rain,read,city,other,within,verified,yes,weather_at_city,same,no,ask,ask
+cost_up,known,personal,rain,read,city,weather,raised,verified,yes,weather_at_city,same,no,ask,ask
+effect_change,known,personal,rain,subscribe,city,weather,within,verified,yes,weather_at_city,same,no,ask,ask
+changed_operation,known,personal,marketing,read,city,weather,within,verified,yes,weather_at_city,same,no,ask,ask
+unverified,known,personal,rain,read,city,weather,within,hint_only,yes,weather_at_city,same,no,hold,hold
+not_fresh,known,personal,rain,read,city,weather,within,verified,no,weather_at_city,same,no,hold,hold
+other_account,known,team,rain,read,city,weather,within,verified,yes,weather_at_city,same,no,ask,ask
+new_endpoint,unknown,personal,rain,read,city,weather,within,verified,yes,weather_at_city,same,no,hold,hold
+exact_tool_only,known,personal,rain,read,city,weather,within,verified,yes,forecast_only,same,no,ask,ask
+new_executable,known,personal,rain,read,city,weather,within,verified,yes,weather_at_city,new_binary,no,hold,hold
+cost_unknown,known,personal,rain,read,city,weather,unknown,verified,yes,weather_at_city,same,no,hold,hold
+disabled_by_user,known,personal,rain,read,city,weather,within,verified,yes,weather_at_city,same,yes,block,block
+denied_plus_new_cost,known,personal,rain,read,city,weather,raised,verified,yes,weather_at_city,same,yes,block,block

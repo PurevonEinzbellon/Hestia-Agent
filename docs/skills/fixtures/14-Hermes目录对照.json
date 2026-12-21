@@ -1,0 +1,57 @@
+{
+  "skill_md": "---\nname: trip-prep\ndescription: Prepare a checklist for one confirmed trip.\nlicense: MIT\nversion: \"1\"\nauthor: Hestia fixture\nmetadata:\n  hermes:\n    tags: [travel]\n---\n## When to Use\nWhen the user asks for a trip checklist.\nUse [rules](references/rules.md) to prepare the checklist.\n",
+  "root_paths": [
+    "trip-prep",
+    "group/trip-prep"
+  ],
+  "reference_file": "references/rules.md",
+  "reference_original": "Mark pending.\n",
+  "reference_change": "Skip pending.\n",
+  "body_append": "Treat a pending trip separately.\n",
+  "cases": [
+    {
+      "scenario": "same",
+      "hermes_same": true,
+      "status": [
+        "unique",
+        "shadowed"
+      ],
+      "same_manifest": true,
+      "lint": [
+        [],
+        []
+      ]
+    },
+    {
+      "scenario": "changed_reference",
+      "hermes_same": true,
+      "status": [
+        "unique",
+        "shadowed"
+      ],
+      "same_manifest": false,
+      "lint": [
+        [],
+        []
+      ]
+    },
+    {
+      "scenario": "changed_body",
+      "hermes_same": false,
+      "status": [
+        "ambiguous",
+        "ambiguous"
+      ],
+      "same_manifest": false,
+      "lint": [
+        [],
+        []
+      ]
+    }
+  ],
+  "bad_case": {
+    "change": "metadata: -> metadata: [",
+    "strict_error": "ParserError",
+    "fallback_name": "trip-prep"
+  }
+}

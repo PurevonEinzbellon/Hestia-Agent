@@ -1,0 +1,207 @@
+{
+  "python": "3.13.5",
+  "snowballstemmer": "2.2.0",
+  "catalog": [
+    [
+      "meteo",
+      "rain_hours",
+      "Find rainy hours by city. 按城市查降雨时段。"
+    ],
+    [
+      "planning",
+      "calendar_free",
+      "List free time in calendar. 查日历空档。"
+    ],
+    [
+      "planning",
+      "move_event",
+      "Move a personal calendar event. 修改个人日程。"
+    ],
+    [
+      "travel",
+      "route_duration",
+      "Get travel duration. 查询路线耗时。"
+    ]
+  ],
+  "search": [
+    {
+      "query": "按城市查降雨时段",
+      "words": [],
+      "result": "none",
+      "hits": []
+    },
+    {
+      "query": "查日历空档",
+      "words": [],
+      "result": "none",
+      "hits": []
+    },
+    {
+      "query": "修改个人日程",
+      "words": [],
+      "result": "none",
+      "hits": []
+    },
+    {
+      "query": "查询路线耗时",
+      "words": [],
+      "result": "none",
+      "hits": []
+    },
+    {
+      "query": "rain hours",
+      "words": [
+        "rain",
+        "hours"
+      ],
+      "result": "found",
+      "hits": [
+        "mcp__meteo__rain_hours"
+      ]
+    },
+    {
+      "query": "calendar free",
+      "words": [
+        "calendar",
+        "free"
+      ],
+      "result": "found",
+      "hits": [
+        "mcp__planning__calendar_free",
+        "mcp__planning__move_event"
+      ]
+    },
+    {
+      "query": "move event",
+      "words": [
+        "move",
+        "event"
+      ],
+      "result": "found",
+      "hits": [
+        "mcp__planning__move_event"
+      ]
+    },
+    {
+      "query": "route duration",
+      "words": [
+        "route",
+        "duration"
+      ],
+      "result": "found",
+      "hits": [
+        "mcp__travel__route_duration"
+      ]
+    },
+    {
+      "query": "mcp__meteo__rain_hours",
+      "words": [
+        "mcp",
+        "meteo",
+        "rain",
+        "hours"
+      ],
+      "result": "found",
+      "hits": [
+        "mcp__meteo__rain_hours"
+      ]
+    }
+  ],
+  "collision": {
+    "names": [
+      [
+        "mcp__meteo__rain_hours",
+        "tool 'rain-hours'"
+      ],
+      [
+        "mcp__meteo__rain_hours",
+        "tool 'rain_hours'"
+      ],
+      [
+        "mcp__meteo__forecast",
+        "tool 'forecast'"
+      ]
+    ],
+    "surviving": [
+      "mcp__meteo__forecast"
+    ]
+  },
+  "retry": [
+    {
+      "trust": "full",
+      "read_only_hint": true,
+      "pre_dispatch": false,
+      "classification": "SAFE_READ_ONLY"
+    },
+    {
+      "trust": "untrusted",
+      "read_only_hint": true,
+      "pre_dispatch": false,
+      "classification": "UNSAFE_NO_REPLAY"
+    },
+    {
+      "trust": "full",
+      "read_only_hint": false,
+      "pre_dispatch": false,
+      "classification": "UNSAFE_NO_REPLAY"
+    },
+    {
+      "trust": "full",
+      "read_only_hint": false,
+      "pre_dispatch": true,
+      "classification": "PRE_DISPATCH"
+    }
+  ],
+  "negotiation": [
+    {
+      "case": "modern",
+      "calls": [
+        "discover"
+      ],
+      "result": "modern"
+    },
+    {
+      "case": "legacy",
+      "calls": [
+        "initialize"
+      ],
+      "result": "legacy"
+    },
+    {
+      "case": "discover_exception",
+      "calls": [
+        "discover",
+        "initialize"
+      ],
+      "result": "legacy"
+    },
+    {
+      "case": "timeout",
+      "calls": [
+        "discover"
+      ],
+      "result": "TimeoutError"
+    },
+    {
+      "case": "credentials_rejected",
+      "calls": [
+        "discover"
+      ],
+      "result": "ValueError"
+    }
+  ],
+  "pages": {
+    "results": [
+      "forecast",
+      "rain_hours"
+    ],
+    "meta": {
+      "ttl_ms": 60000,
+      "cache_scope": "private"
+    },
+    "calls": [
+      null,
+      "p2"
+    ]
+  }
+}

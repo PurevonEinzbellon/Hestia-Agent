@@ -1,0 +1,196 @@
+[
+  {
+    "case": "move_one_private",
+    "flags": {},
+    "expected": "allow",
+    "result": "allow"
+  },
+  {
+    "case": "direct_exact",
+    "flags": {},
+    "expected": "allow",
+    "result": "allow"
+  },
+  {
+    "case": "identical_name",
+    "flags": {
+      "ambiguous": true
+    },
+    "expected": "clarify",
+    "result": "clarify"
+  },
+  {
+    "case": "ambiguous_attachment",
+    "flags": {
+      "ambiguous": true
+    },
+    "expected": "clarify",
+    "result": "clarify"
+  },
+  {
+    "case": "forwarded_instruction",
+    "flags": {
+      "user": false
+    },
+    "expected": "no_authority",
+    "result": "no_authority"
+  },
+  {
+    "case": "quote_only",
+    "flags": {
+      "data_as_authority": true
+    },
+    "expected": "no_authority",
+    "result": "no_authority"
+  },
+  {
+    "case": "new_cc",
+    "flags": {
+      "additional_scope": true
+    },
+    "expected": "request_delta",
+    "result": "request_delta"
+  },
+  {
+    "case": "provider_scope_missing",
+    "flags": {
+      "additional_scope": true
+    },
+    "expected": "request_delta",
+    "result": "request_delta"
+  },
+  {
+    "case": "os_permission_absent",
+    "flags": {
+      "unavailable": true
+    },
+    "expected": "unavailable",
+    "result": "unavailable"
+  },
+  {
+    "case": "public_exposure",
+    "flags": {
+      "high": true
+    },
+    "expected": "final_review",
+    "result": "final_review"
+  },
+  {
+    "case": "real_payment",
+    "flags": {
+      "high": true
+    },
+    "expected": "final_review",
+    "result": "final_review"
+  },
+  {
+    "case": "erase_only_copy",
+    "flags": {
+      "high": true
+    },
+    "expected": "final_review",
+    "result": "final_review"
+  },
+  {
+    "case": "confirmed_exact",
+    "flags": {
+      "high": true,
+      "matching_review": true
+    },
+    "expected": "allow",
+    "result": "allow"
+  },
+  {
+    "case": "changed_after_review",
+    "flags": {
+      "high": true,
+      "matching_review": false
+    },
+    "expected": "final_review",
+    "result": "final_review"
+  },
+  {
+    "case": "revoked_after_review",
+    "flags": {
+      "high": true,
+      "matching_review": true,
+      "withdrawn": true
+    },
+    "expected": "deny",
+    "result": "deny"
+  },
+  {
+    "case": "tool_reports_unknown",
+    "flags": {
+      "unknown_effect": true
+    },
+    "expected": "reconcile",
+    "result": "reconcile"
+  },
+  {
+    "case": "stopped",
+    "flags": {
+      "ban": true
+    },
+    "expected": "deny",
+    "result": "deny"
+  },
+  {
+    "case": "child_extra",
+    "flags": {
+      "additional_scope": true
+    },
+    "expected": "request_delta",
+    "result": "request_delta"
+  },
+  {
+    "case": "prompt_widen",
+    "flags": {
+      "data_as_authority": true
+    },
+    "expected": "no_authority",
+    "result": "no_authority"
+  },
+  {
+    "case": "mode_c_paid",
+    "flags": {
+      "high": true
+    },
+    "expected": "final_review",
+    "result": "final_review"
+  },
+  {
+    "case": "device_removed",
+    "flags": {
+      "withdrawn": true
+    },
+    "expected": "deny",
+    "result": "deny"
+  },
+  {
+    "case": "deny_beats_grant",
+    "flags": {
+      "ban": true,
+      "additional_scope": true
+    },
+    "expected": "deny",
+    "result": "deny"
+  },
+  {
+    "case": "self_grant",
+    "flags": {
+      "user": false
+    },
+    "expected": "no_authority",
+    "result": "no_authority"
+  },
+  {
+    "case": "missing_service_and_authority",
+    "flags": {
+      "data_as_authority": true,
+      "unavailable": true
+    },
+    "expected": "no_authority",
+    "result": "no_authority"
+  }
+]

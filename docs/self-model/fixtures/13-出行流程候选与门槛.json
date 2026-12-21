@@ -1,0 +1,87 @@
+{
+  "fixture": "Hestia.13.route.v1",
+  "synthetic": true,
+  "request": "比较会面出行；取消且没有独立行程时无须路线。日历状态未知则保留条件路线。",
+  "assumptions": {
+    "calendar_started_ms": 0,
+    "route_bound_ms": 500,
+    "allow_optional_delay_ms": 100,
+    "scope": "read_only_pre_authorized",
+    "fallback": "parallel",
+    "time_unit": "ms",
+    "deadline_inclusive": true
+  },
+  "grid": {
+    "calendar_status": [
+      "active",
+      "cancelled",
+      "unknown"
+    ],
+    "independent_trip": [
+      0,
+      1
+    ],
+    "budget_ms": [
+      500,
+      650
+    ],
+    "calendar_elapsed_ms": [
+      40,
+      100,
+      340
+    ],
+    "route_elapsed_ms": [
+      120,
+      300,
+      500
+    ]
+  },
+  "rules": {
+    "skip_when": "confirmed_cancelled_and_no_independent_trip",
+    "release_when": "calendar_resolved_or_timer_expired",
+    "on_tie": "check_calendar_first",
+    "missing_bound": "parallel",
+    "guarded_wait": "min(allow_optional_delay_ms,max(0,budget_ms-route_bound_ms))",
+    "independent_trip": "parallel",
+    "mandatory_checks": [
+      "authority",
+      "scope",
+      "current_version",
+      "deadline",
+      "final_review"
+    ]
+  },
+  "recipes": {
+    "parallel": {
+      "start": "immediate",
+      "skip": "never"
+    },
+    "serial": {
+      "start": "after_calendar",
+      "skip": "cancel_only"
+    },
+    "unsafe": {
+      "start": "after_calendar",
+      "skip": "any_cancel"
+    },
+    "guarded": {
+      "start": "bounded_wait",
+      "skip": "cancel_only"
+    }
+  },
+  "acceptance_for_synthetic_grid": {
+    "unexpected_omissions_max": 0,
+    "deadline_misses_max": 0,
+    "added_delay_each_ms_max": 100,
+    "route_calls_must_decrease": true,
+    "no_extra_calls_per_case": true
+  },
+  "stress_outside_grid": {
+    "calendar_status": "active",
+    "independent_trip": 0,
+    "budget_ms": 650,
+    "calendar_elapsed_ms": 340,
+    "route_elapsed_ms": 590,
+    "expected": "invalidate_bound_and_fallback"
+  }
+}

@@ -1,0 +1,20 @@
+event,kind,week,chapters,revision,tracking,confirmed,partial,unknown,report_key,expected,actual
+draft,week,1,,0,draft,0,0,8,,not_active,not_active
+agree,activate,1,,1,active,0,0,8,,active,active
+w1,progress,1,1 2,1,active,2,0,6,,record,record
+w1-retransmit,progress,1,1 2,1,active,2,0,6,,same_fact,same_fact
+w1-query,query,1,,1,active,2,0,6,,status_only,status_only
+mac-w1,week,1,,1,active,2,0,6,A:W1,weekly,weekly
+phone-w1,week,1,,1,active,2,0,6,A:W1,duplicate,duplicate
+w2-progress,progress,2,3 4,1,active,4,0,4,A:M4,milestone,milestone
+w2-arrival,progress,2,4,1,active,4,0,4,,same_fact,same_fact
+w2-edit,revise_slots,2,,2,active,4,0,4,,replanned,replanned
+w2,week,2,,2,active,4,0,4,A:W2,weekly,weekly
+w2-restart,week,2,,2,active,4,0,4,A:W2,duplicate,duplicate
+w3-quiet,week_quiet,3,,2,active,4,0,4,,defer,defer
+w3-open,week,3,,2,active,4,0,4,A:W3,weekly,weekly
+w4-progress,progress,4,5 6,2,active,6,0,2,,record,record
+w4-partial,partial,4,7,2,active,6,1,1,,partial_record,partial_record
+w4,week,4,,2,active,6,1,1,A:W4,weekly,weekly
+w4-end,end,4,,2,closed,6,1,1,,close_tracking,close_tracking
+w5,week,5,,2,closed,6,1,1,,not_active,not_active

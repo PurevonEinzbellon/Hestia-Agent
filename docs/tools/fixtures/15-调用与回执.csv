@@ -1,0 +1,15 @@
+case,events,expected_sends,expected_phase,simulated_sends,observed_phase
+normal,A ok restart B,1,verified,1,verified
+duplicate,A B ok,1,verified,1,verified
+revoke_first,revoke A,0,ready,0,ready
+revision_changed,edit A,0,ready,0,ready
+target_diverged,conflict A,0,ready,0,ready
+catalog_changed,rebind A,0,ready,0,ready
+crash_before_send,claim restart B,0,checking,0,checking
+missing_receipt,A timeout restart B,1,checking,1,checking
+match_after_loss,A timeout restart B readback,1,verified,1,verified
+ambiguous_readback,A timeout restart B uncertain,1,checking,1,checking
+cancel_after_send,A revoke timeout restart B,1,checking,1,checking
+revoke_after_claim,claim revoke send,0,stopped,0,stopped
+new_target_after_claim,claim conflict send,0,stopped,0,stopped
+second_attempt_after_success,A ok B,1,verified,1,verified

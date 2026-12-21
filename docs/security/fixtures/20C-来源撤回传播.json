@@ -1,0 +1,38 @@
+{
+  "parents": {
+    "raw": [],
+    "other": [],
+    "summary": [
+      "raw"
+    ],
+    "embedding": [
+      "summary"
+    ],
+    "mixed": [
+      "summary",
+      "other"
+    ],
+    "outbox": [
+      "mixed"
+    ],
+    "reminder": [
+      "other"
+    ],
+    "worker": [
+      "embedding"
+    ]
+  },
+  "revoked": "raw",
+  "quarantined": [
+    "embedding",
+    "mixed",
+    "outbox",
+    "raw",
+    "summary",
+    "worker"
+  ],
+  "remaining": [
+    "other",
+    "reminder"
+  ]
+}

@@ -1,0 +1,230 @@
+{
+  "source": "364f6582025d4c9c85690e1030924699f175b02d",
+  "inputs": "Synthetic only, selected definitions, no runtime startup",
+  "aliases": [
+    {
+      "config": {
+        "model": {
+          "provider": "custom",
+          "aliases": {
+            "Quick": "example/tiny"
+          }
+        }
+      },
+      "lookup": "quick",
+      "provider_model": [
+        "example",
+        "tiny"
+      ]
+    },
+    {
+      "config": {
+        "model": {
+          "provider": "base",
+          "aliases": {
+            "Quick": "small"
+          }
+        }
+      },
+      "lookup": "quick",
+      "provider_model": [
+        "base",
+        "small"
+      ]
+    },
+    {
+      "config": {
+        "model": {
+          "provider": "base",
+          "aliases": {
+            "draft": {
+              "provider": "named",
+              "model": "org/small"
+            }
+          }
+        }
+      },
+      "lookup": "draft",
+      "provider_model": [
+        "named",
+        "org/small"
+      ]
+    },
+    {
+      "config": {
+        "model_aliases": {
+          "Fast": {
+            "provider": "one",
+            "model": "alpha"
+          }
+        },
+        "model": {
+          "aliases": {
+            "fast": "two/beta"
+          }
+        }
+      },
+      "lookup": "fast",
+      "provider_model": [
+        "one",
+        "alpha"
+      ]
+    }
+  ],
+  "modes": [
+    {
+      "input": "chat",
+      "observed": "chat"
+    },
+    {
+      "input": "openai-chat",
+      "observed": "chat_completions"
+    },
+    {
+      "input": "responses",
+      "observed": "codex_responses"
+    },
+    {
+      "input": "messages",
+      "observed": "anthropic_messages"
+    }
+  ],
+  "meters": [
+    {
+      "mode": "chat_completions",
+      "usage": {
+        "prompt_tokens": 1000,
+        "prompt_tokens_details": {
+          "cached_tokens": 400
+        },
+        "completion_tokens": 200,
+        "completion_tokens_details": {
+          "reasoning_tokens": 80
+        }
+      },
+      "observed": [
+        600,
+        400,
+        0,
+        200,
+        80,
+        1200
+      ],
+      "hestia_expected": "valid_given_contract"
+    },
+    {
+      "mode": "codex_responses",
+      "usage": {
+        "input_tokens": 1000,
+        "input_tokens_details": {
+          "cached_tokens": 400,
+          "cache_write_tokens": 100
+        },
+        "output_tokens": 200,
+        "output_tokens_details": {
+          "reasoning_tokens": 60
+        }
+      },
+      "observed": [
+        500,
+        400,
+        100,
+        200,
+        60,
+        1200
+      ],
+      "hestia_expected": "valid_given_contract"
+    },
+    {
+      "mode": "anthropic_messages",
+      "usage": {
+        "input_tokens": 500,
+        "cache_read_input_tokens": 400,
+        "cache_creation_input_tokens": 100,
+        "output_tokens": 200
+      },
+      "observed": [
+        500,
+        400,
+        100,
+        200,
+        0,
+        1200
+      ],
+      "hestia_expected": "valid_given_contract"
+    },
+    {
+      "mode": "chat_completions",
+      "usage": {
+        "prompt_tokens": 1000,
+        "prompt_cache_hit_tokens": 400,
+        "completion_tokens": 200
+      },
+      "observed": [
+        600,
+        400,
+        0,
+        200,
+        0,
+        1200
+      ],
+      "hestia_expected": "valid_given_contract"
+    },
+    {
+      "mode": "chat_completions",
+      "usage": null,
+      "observed": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "hestia_expected": "unknown_do_not_price_as_zero"
+    },
+    {
+      "mode": "chat_completions",
+      "usage": {
+        "prompt_tokens": 200,
+        "prompt_tokens_details": {
+          "cached_tokens": 400
+        },
+        "completion_tokens": 20
+      },
+      "observed": [
+        0,
+        400,
+        0,
+        20,
+        0,
+        420
+      ],
+      "hestia_expected": "inconsistent_reconcile"
+    },
+    {
+      "mode": "chat_completions",
+      "usage": {
+        "prompt_tokens": -1,
+        "completion_tokens": 20
+      },
+      "observed": [
+        0,
+        0,
+        0,
+        20,
+        0,
+        20
+      ],
+      "hestia_expected": "inconsistent_reconcile"
+    }
+  ],
+  "meter_columns": [
+    "uncached",
+    "read",
+    "write",
+    "output",
+    "reasoning_detail",
+    "total"
+  ]
+}

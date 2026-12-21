@@ -1,0 +1,186 @@
+[
+  {
+    "case": "direct",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {},
+      "body": "awake"
+    },
+    "expected": "state_only",
+    "result": "state_only"
+  },
+  {
+    "case": "health_refreshed",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {},
+      "body": "health_sync"
+    },
+    "expected": "hint_only",
+    "result": "hint_only"
+  },
+  {
+    "case": "sleep_record",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {},
+      "body": "sleep_end"
+    },
+    "expected": "history_only",
+    "result": "history_only"
+  },
+  {
+    "case": "relay_late",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": true,
+      "known": {},
+      "body": "awake"
+    },
+    "expected": "history_only",
+    "result": "history_only"
+  },
+  {
+    "case": "ttl",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": true,
+      "late": false,
+      "known": {},
+      "body": "awake"
+    },
+    "expected": "expired",
+    "result": "expired"
+  },
+  {
+    "case": "per_device_revoke",
+    "input": {
+      "trusted": false,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {},
+      "body": "awake"
+    },
+    "expected": "reject_peer",
+    "result": "reject_peer"
+  },
+  {
+    "case": "old_install",
+    "input": {
+      "trusted": true,
+      "gen": 1,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {},
+      "body": "awake"
+    },
+    "expected": "reject_generation",
+    "result": "reject_generation"
+  },
+  {
+    "case": "old_grant",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 3,
+      "expired": false,
+      "late": false,
+      "known": {},
+      "body": "awake"
+    },
+    "expected": "reject_scope",
+    "result": "reject_scope"
+  },
+  {
+    "case": "missing_seq",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 43,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {},
+      "body": "awake"
+    },
+    "expected": "gap",
+    "result": "gap"
+  },
+  {
+    "case": "repeated",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {
+        "41": "awake"
+      },
+      "body": "awake"
+    },
+    "expected": "duplicate",
+    "result": "duplicate"
+  },
+  {
+    "case": "same_seq_changed",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {
+        "41": "other"
+      },
+      "body": "awake"
+    },
+    "expected": "isolate",
+    "result": "isolate"
+  },
+  {
+    "case": "unsupported",
+    "input": {
+      "trusted": true,
+      "gen": 2,
+      "n": 41,
+      "policy": 4,
+      "expired": false,
+      "late": false,
+      "known": {},
+      "body": "unknown_type"
+    },
+    "expected": "unknown_schema",
+    "result": "unknown_schema"
+  }
+]

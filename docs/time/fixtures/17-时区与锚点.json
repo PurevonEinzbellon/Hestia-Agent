@@ -1,0 +1,62 @@
+{
+  "python": "3.13.5",
+  "cases": [
+    {
+      "kind": "spring_gap",
+      "wall": "2026-03-08T02:30",
+      "zone": "America/New_York",
+      "utc_candidates": []
+    },
+    {
+      "kind": "fall_overlap",
+      "wall": "2026-11-01T01:30",
+      "zone": "America/New_York",
+      "utc_candidates": [
+        "2026-11-01T05:30:00+00:00",
+        "2026-11-01T06:30:00+00:00"
+      ]
+    },
+    {
+      "kind": "normal",
+      "wall": "2026-03-08T02:30",
+      "zone": "Asia/Shanghai",
+      "utc_candidates": [
+        "2026-03-07T18:30:00+00:00"
+      ]
+    },
+    {
+      "kind": "next_wall_day",
+      "zone": "America/New_York",
+      "start": "2026-03-07T09:00:00-05:00",
+      "next_at_9": "2026-03-08T09:00:00-04:00",
+      "elapsed_hours": 23.0,
+      "after_24h": "2026-03-08T10:00:00-04:00"
+    },
+    {
+      "kind": "next_wall_day",
+      "zone": "America/New_York",
+      "start": "2026-10-31T09:00:00-04:00",
+      "next_at_9": "2026-11-01T09:00:00-05:00",
+      "elapsed_hours": 25.0,
+      "after_24h": "2026-11-01T08:00:00-05:00"
+    },
+    {
+      "kind": "offline_tomorrow_8",
+      "zone": "Asia/Shanghai",
+      "said": "2026-12-21T23:58:00+08:00",
+      "received": "2026-12-22T00:03:00+08:00",
+      "by_utterance": "2026-12-22T08:00:00+08:00",
+      "wrong_if_reanchored": "2026-12-23T08:00:00+08:00"
+    },
+    {
+      "kind": "travel",
+      "zones": [
+        "Asia/Shanghai",
+        "Asia/Tokyo"
+      ],
+      "origin": "2026-12-22T09:00:00+08:00",
+      "fixed_meeting": "2026-12-22T10:00:00+09:00",
+      "follow_local_alarm": "2026-12-22T09:00:00+09:00"
+    }
+  ]
+}

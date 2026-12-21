@@ -1,0 +1,15 @@
+episode,evidence,action,receipt,rain_later,feedback,expected_action,decision
+case01,risk,advise,in_time,yes,helped,advise,match
+case02,risk,advise,in_time,no,none,advise,match
+case03,risk,advise,late,yes,too_late,advise,match
+case04,risk,advise,unknown,yes,none,advise,match
+case05,risk,advise,in_time,unknown,none,advise,match
+case06,risk,skip,none,yes,none,advise,missed
+case07,risk,skip,none,no,none,advise,missed
+case08,risk,advise,in_time,yes,none,advise,match
+case09,covered,advise,in_time,yes,duplicate,skip,extra
+case10,cancelled,skip,none,yes,none,skip,match
+case11,late_source,skip,none,yes,none,skip,match
+case12,covered,skip,none,no,none,skip,match
+case13,wrong_window,advise,in_time,no,none,skip,extra
+case14,insufficient,skip,none,unknown,none,unrated,unknown

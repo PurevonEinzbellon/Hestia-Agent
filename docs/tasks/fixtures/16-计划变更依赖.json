@@ -1,0 +1,202 @@
+{
+  "dependencies": {
+    "chapters": [
+      "scope"
+    ],
+    "slots": [
+      "calendar",
+      "blocked"
+    ],
+    "sequence": [
+      "chapters",
+      "priority"
+    ],
+    "plan": [
+      "sequence",
+      "slots"
+    ],
+    "checklist": [
+      "chapters"
+    ],
+    "status": [
+      "chapters",
+      "evidence"
+    ],
+    "risk": [
+      "plan",
+      "status"
+    ],
+    "brief": [
+      "risk",
+      "status"
+    ]
+  },
+  "cases": [
+    {
+      "change": "block_wed",
+      "inputs": [
+        "blocked"
+      ],
+      "expected": [
+        "slots",
+        "plan",
+        "risk",
+        "brief"
+      ],
+      "invalidated": [
+        "slots",
+        "plan",
+        "risk",
+        "brief"
+      ],
+      "recheck_reuse": [
+        "chapters",
+        "sequence",
+        "checklist",
+        "status"
+      ]
+    },
+    {
+      "change": "new_calendar",
+      "inputs": [
+        "calendar"
+      ],
+      "expected": [
+        "slots",
+        "plan",
+        "risk",
+        "brief"
+      ],
+      "invalidated": [
+        "slots",
+        "plan",
+        "risk",
+        "brief"
+      ],
+      "recheck_reuse": [
+        "chapters",
+        "sequence",
+        "checklist",
+        "status"
+      ]
+    },
+    {
+      "change": "new_priority",
+      "inputs": [
+        "priority"
+      ],
+      "expected": [
+        "sequence",
+        "plan",
+        "risk",
+        "brief"
+      ],
+      "invalidated": [
+        "sequence",
+        "plan",
+        "risk",
+        "brief"
+      ],
+      "recheck_reuse": [
+        "chapters",
+        "slots",
+        "checklist",
+        "status"
+      ]
+    },
+    {
+      "change": "new_evidence",
+      "inputs": [
+        "evidence"
+      ],
+      "expected": [
+        "status",
+        "risk",
+        "brief"
+      ],
+      "invalidated": [
+        "status",
+        "risk",
+        "brief"
+      ],
+      "recheck_reuse": [
+        "chapters",
+        "slots",
+        "sequence",
+        "plan",
+        "checklist"
+      ]
+    },
+    {
+      "change": "scope_edit",
+      "inputs": [
+        "scope"
+      ],
+      "expected": [
+        "chapters",
+        "sequence",
+        "plan",
+        "checklist",
+        "status",
+        "risk",
+        "brief"
+      ],
+      "invalidated": [
+        "chapters",
+        "sequence",
+        "plan",
+        "checklist",
+        "status",
+        "risk",
+        "brief"
+      ],
+      "recheck_reuse": [
+        "slots"
+      ]
+    },
+    {
+      "change": "new_weather",
+      "inputs": [
+        "weather"
+      ],
+      "expected": [],
+      "invalidated": [],
+      "recheck_reuse": [
+        "chapters",
+        "slots",
+        "sequence",
+        "plan",
+        "checklist",
+        "status",
+        "risk",
+        "brief"
+      ]
+    },
+    {
+      "change": "add_proof_and_wed",
+      "inputs": [
+        "blocked",
+        "evidence"
+      ],
+      "expected": [
+        "slots",
+        "plan",
+        "status",
+        "risk",
+        "brief"
+      ],
+      "invalidated": [
+        "slots",
+        "plan",
+        "status",
+        "risk",
+        "brief"
+      ],
+      "recheck_reuse": [
+        "chapters",
+        "sequence",
+        "checklist"
+      ]
+    }
+  ]
+}
