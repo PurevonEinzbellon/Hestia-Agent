@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Offline regression: one persistent MCP session, disposable repository, shared CLI."""
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def exercise(repo, process):
+    def rpc(number, method, params):
+        message = {"jsonrpc": "2.0", "method": method, "params": params}
+        if number is not None:
+            message["id"] = number
+        print(json.dumps(message), file=process.stdin, flush=True)
+        if number is None:
+            return None
+        for line in process.stdout:
+            reply = json.loads(line)
+            if reply.get("id") == number:
+                assert "error" not in reply, reply
+                return reply["result"]
+        raise RuntimeError("Unexpected MCP shutdown")
+
+    def callers(number):
+        result = rpc(
+            number,
+            "tools/call",
+            {
+                "name": "spannercg_lookup",
+                "arguments": {"mode": "callers", "target": "Chat.submit"},
+            },
+        )
+        assert not result.get("isError"), result
+        return result["content"][0]["text"]
+
+    rpc(
+        1,
+        "initialize",
+        {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "codegraph-check", "version": "1"},
+        },
+    )
+    rpc(None, "notifications/initialized", {})
+    tools = rpc(2, "tools/list", {})["tools"]
+    assert {t["name"] for t in tools} == {"spannercg_lookup", "spannercg_explore"}
+    base = callers(3)
+    assert "first_sender" in base and "other_sender" not in base, base
+    stamp = repo / ".tools/codegraph/indexed"
+    original = stamp.stat().st_mtime_ns
+    graph = repo / "tools/codegraph/graph"
+    assert "first_sender" in subprocess.check_output(
+        [graph, "callers", "Chat.submit"], cwd=repo, text=True
+    )
+    assert stamp.stat().st_mtime_ns == original, "Changed index with no edits"
+    source = repo / "src/new.py"
+    text = "from flow import Chat\ndef next_sender(c: Chat) -> None:\n    c.submit()\n"
+    source.write_text(text)
+    assert "next_sender" in callers(4)
+    source.write_text(text.replace("next_sender", "last_sender"))
+    changed = callers(5)
+    assert "last_sender" in changed and "next_sender" not in changed, changed
+    source.unlink()
+    assert callers(6) == base
+    result = rpc(
+        7,
+        "tools/call",
+        {
+            "name": "spannercg_explore",
+            "arguments": {"query": "Chat.submit"},
+        },
+    )
+    assert not result.get("isError") and "flow.py" in result["content"][0]["text"]
+    assert "2/2 documents" in (repo / ".tools/codegraph/index.log").read_text()
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="hestia-spannercg-") as folder:
+        repo = Path(folder).resolve()
+        subprocess.run(["git", "init", "--quiet", repo], check=True)
+        cache = repo / ".tools/codegraph"
+        cache.mkdir(parents=True)
+        for name in ("node", "node_modules", "pyrefly"):
+            (cache / name).symlink_to(ROOT / ".tools/codegraph" / name)
+        for name in ("tmp", "home"):
+            (cache / name).mkdir()
+        for name in (".gitignore", ".python-version"):
+            shutil.copy(ROOT / name, repo / name)
+        (repo / ".venv").symlink_to(ROOT / ".venv")
+        (repo / "tools/codegraph").mkdir(parents=True)
+        for name in ("graph", "mcp.cjs"):
+            shutil.copy(ROOT / "tools/codegraph" / name, repo / "tools/codegraph" / name)
+        (repo / "src").mkdir()
+        (repo / "src/flow.py").write_text(
+            "class Chat:\n    def submit(self) -> None: pass\n"
+            "class Notice:\n    def submit(self) -> None: pass\n"
+            "def first_sender(c: Chat) -> None: c.submit()\n"
+            "def other_sender(n: Notice) -> None: n.submit()\n"
+        )
+        (repo / "src/helper.py").write_text("def helper() -> None: pass\n")
+        subprocess.run(["git", "add", "src"], cwd=repo, check=True)
+        with subprocess.Popen(
+            [repo / "tools/codegraph/graph", "serve"],
+            cwd=repo,
+            text=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            env={"PATH": os.environ["PATH"]},
+        ) as process:
+            try:
+                exercise(repo, process)
+            finally:
+                process.stdin.close()
+                process.wait(timeout=5)
+        assert process.returncode == 0
+        print("OK: MCP discovery, SCIP disambiguation, CLI cache, add/edit/delete, explore")
+
+
+if __name__ == "__main__":
+    signal.alarm(60)
+    main()

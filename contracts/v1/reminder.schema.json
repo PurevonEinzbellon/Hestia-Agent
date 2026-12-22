@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hestia Mac structured commands · local_reminders_v1",
+  "$defs": {
+    "id": {"type":"string","minLength":1,"maxLength":128,"not":{"pattern":"[^A-Za-z0-9._:-]"}},
+    "instant": {"type":"integer","minimum":946684800,"maximum":4102444799},
+    "duration": {"type":"integer","minimum":0,"maximum":604800},
+    "schedule": {
+      "type":"object", "additionalProperties":false,
+      "properties":{
+        "zone":{"type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9_+/-]+$"},
+        "due":{"$ref":"#/$defs/instant"},
+        "after":{"type":"integer","minimum":1,"maximum":31536000},
+        "deadline":{"$ref":"#/$defs/instant"},
+        "margin":{"$ref":"#/$defs/duration"},
+        "minimum":{"$ref":"#/$defs/duration"},
+        "notice":{"$ref":"#/$defs/duration"}
+      },
+      "required":["zone"],"oneOf":[{"required":["due"]},{"required":["after"]}]
+    }
+  },
+  "type":"object",
+  "required":["protocol_version","kind","request_id","occurred_at"],
+  "properties":{
+    "protocol_version":{"const":1},
+    "request_id":{"$ref":"#/$defs/id"},
+    "occurred_at":{"$ref":"#/$defs/instant"},
+    "kind":{"type":"string"}
+  },
+  "oneOf":[
+    {
+      "properties":{"kind":{"enum":["memo","alarm"]},"title":{"type":"string","minLength":1,"maxLength":200}},
+      "required":["title"],
+      "if":{"properties":{"kind":{"const":"alarm"}}},
+      "then":{"properties":{"schedule":{"$ref":"#/$defs/schedule"},"once":{"type":"boolean"}},"required":["schedule","once"]}
+    },
+    {
+      "properties":{"kind":{"const":"cancel"},"target":{"$ref":"#/$defs/id"}},
+      "required":["target"]
+    },
+    {
+      "properties":{"kind":{"enum":["read","ack","complete","stop","pause","resume","snooze","reschedule"]},
+        "target":{"$ref":"#/$defs/id"},"revision":{"type":"integer","minimum":1,"maximum":2147483647}},
+      "required":["target","revision"],
+      "allOf":[
+        {"if":{"properties":{"kind":{"const":"snooze"}}},"then":{"properties":{"until":{"$ref":"#/$defs/instant"}},"required":["until"]}},
+        {"if":{"properties":{"kind":{"const":"reschedule"}}},"then":{"properties":{"schedule":{"$ref":"#/$defs/schedule"}},"required":["schedule"]}}
+      ]
+    },
+    {"properties":{"kind":{"enum":["hold","release"]}}}
+  ],
+  "unevaluatedProperties":false
+}

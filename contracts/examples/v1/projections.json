@@ -1,0 +1,116 @@
+{
+  "pending": [
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "macos",
+      "request_id": "request-01",
+      "transfer_status": "pending_transfer"
+    },
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "android",
+      "request_id": "request-01",
+      "transfer_status": "pending_transfer"
+    }
+  ],
+  "received": [
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "macos",
+      "request_id": "request-01",
+      "transfer_status": "received"
+    },
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "android",
+      "request_id": "request-01",
+      "transfer_status": "received"
+    }
+  ],
+  "accepted": [
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "macos",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted"
+    },
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "android",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted"
+    }
+  ],
+  "registered": [
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "macos",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted",
+      "registration_status": "registered"
+    },
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "android",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted",
+      "registration_status": "registered"
+    }
+  ],
+  "unknown": [
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "macos",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted",
+      "registration_status": "registered",
+      "effect_status": "effect_unknown"
+    },
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "android",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted",
+      "registration_status": "registered",
+      "effect_status": "effect_unknown"
+    }
+  ],
+  "completed": [
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "macos",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted",
+      "registration_status": "registered",
+      "effect_status": "completed"
+    },
+    {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "android",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted",
+      "registration_status": "registered",
+      "effect_status": "completed"
+    }
+  ]
+}

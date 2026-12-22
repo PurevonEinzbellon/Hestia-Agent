@@ -1,0 +1,102 @@
+{
+  "create": {
+    "protocol_version": 1,
+    "kind": "create_request",
+    "request_id": "request-01",
+    "intent_id": "intent-01",
+    "occurred_at": "2026-12-22T08:00:00+08:00"
+  },
+  "cancel": {
+    "protocol_version": 1,
+    "kind": "cancel_request",
+    "request_id": "control-02",
+    "target_request_id": "request-01",
+    "scope": "all_intents",
+    "occurred_at": "2026-12-22T08:05:00+08:00"
+  },
+  "query": {
+    "protocol_version": 1,
+    "kind": "query_status",
+    "request_id": "query-03",
+    "target_request_id": "request-01",
+    "occurred_at": "2026-12-22T08:06:00+08:00"
+  },
+  "pending": {
+    "protocol_version": 1,
+    "kind": "transfer_status",
+    "request_id": "request-01",
+    "transfer_status": "pending_transfer"
+  },
+  "received": {
+    "protocol_version": 1,
+    "kind": "transfer_status",
+    "request_id": "request-01",
+    "transfer_status": "received",
+    "received_at": "2026-12-22T00:01:00Z"
+  },
+  "accepted": {
+    "protocol_version": 1,
+    "kind": "acceptance_receipt",
+    "request_id": "request-01",
+    "receipt_id": "receipt-01",
+    "intent_id": "intent-01",
+    "task_id": "task-01",
+    "task_revision": 1,
+    "control_epoch": 1,
+    "acceptance_status": "accepted",
+    "received_at": "2026-12-22T00:01:00Z"
+  },
+  "blocked": {
+    "protocol_version": 1,
+    "kind": "control_receipt",
+    "request_id": "control-02",
+    "receipt_id": "receipt-02",
+    "target_request_id": "request-01",
+    "scope": "all_intents",
+    "control_version": 1,
+    "control_epoch": 2,
+    "control_status": "block_recorded",
+    "received_at": "2026-12-22T00:05:01Z"
+  },
+  "registered": {
+    "protocol_version": 1,
+    "kind": "registration_status",
+    "request_id": "request-01",
+    "receipt_id": "receipt-03",
+    "instance_id": "instance-01",
+    "registration_status": "registered",
+    "received_at": "2026-12-22T00:02:00Z"
+  },
+  "unknown": {
+    "protocol_version": 1,
+    "kind": "effect_receipt",
+    "request_id": "request-01",
+    "receipt_id": "receipt-04",
+    "instance_id": "instance-01",
+    "operation_id": "operation-01",
+    "attempt_id": "attempt-01",
+    "effect_status": "effect_unknown",
+    "occurred_at": "2026-12-22T00:04:00Z",
+    "received_at": "2026-12-22T00:04:01Z"
+  },
+  "completed": {
+    "protocol_version": 1,
+    "kind": "effect_receipt",
+    "request_id": "request-01",
+    "receipt_id": "receipt-05",
+    "instance_id": "instance-01",
+    "operation_id": "operation-01",
+    "attempt_id": "attempt-01",
+    "effect_status": "completed",
+    "occurred_at": "2026-12-22T00:03:30Z",
+    "received_at": "2026-12-22T00:07:00Z"
+  },
+  "conflict": {
+    "protocol_version": 1,
+    "kind": "error",
+    "request_id": "request-01",
+    "code": "request_conflict",
+    "next_step": "query_status",
+    "reconcile": true
+  }
+}

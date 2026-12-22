@@ -1,12 +1,12 @@
 # Hestia M0B · 仓库与开发规约
 
-**关联主文档 v0.27 · 2026-12-22 · 工程定案，产品未实施**　[主文档](../项目设计文档.md#m0) · [M0A 技术栈与进程边界](M0A-技术栈与进程边界.md) · [M0C 测试与自动检查](M0C-测试与自动检查.md) · [M0D 选型实测与开工顺序](M0D-选型实测与开工顺序.md)
+**关联主文档 v0.27 · 2026-12-22 · 工程定案 · [M0.5 开发记录](M0.5-基线验收与交接.md)**　[主文档](../项目设计文档.md#m0) · [M0A 技术栈与进程边界](M0A-技术栈与进程边界.md) · [M0C 测试与自动检查](M0C-测试与自动检查.md) · [M0D 选型实测与开工顺序](M0D-选型实测与开工顺序.md)
 
 <a id="root"></a>
 
 ## 仓库根与交付边界
 
-**用已有内层 Git 仓库做单仓。** 判断方法：在包含 `docs/项目设计文档.md` 与 `.gitattributes` 的目录运行 `git rev-parse --show-toplevel`，输出应为该目录。本轮工作区外层另有 Git 根；不要在外层建工作流、重复初始化、搬仓、添加子模块或覆盖未跟踪设计材料。现有主线为 `main`。本页是实施布局，当前仓库仍以文档为主。
+**用已有内层 Git 仓库做单仓。** 判断方法：在包含 `docs/项目设计文档.md` 与 `.gitattributes` 的目录运行 `git rev-parse --show-toplevel`，输出应为该目录。本轮工作区外层另有 Git 根；不要在外层建工作流、重复初始化、搬仓、添加子模块或覆盖未跟踪设计材料。现有主线为 `main`。本页是目标布局。M0.1 建立根工具、工作流定义和契约基线；M0.2 增加独立开发入口、事务写线程、控制与回放；M0.3 增加私有 Unix 流适配、隔离检查、内置样包和两端最小读端；M0.4 增加隔离探针与[风险登记](M0.4-风险登记.csv)，不增加产品常驻、手机或模型适配。M0.5 将 [干净复核](../../scripts/verify_baseline.py)、[汇总判定](../../scripts/gate.py)与[交接记录](M0.5-基线验收与交接.md)纳入基线。
 
 **为什么单仓**：一次协议变化能同时修改受理逻辑、两个解码器和错误对照；三个运行目标分别构建，不要求 Mac 开发者在改一条 SQL 时先安装 Android Studio。不是用一种语言重写三个平台。
 
@@ -35,12 +35,17 @@
   tests/
     unit/  contract/  integration/   规则、协议、真实临时库
     replay/  fault/  packaging/      顺序、故障、冻结态与跨进程
+    handoff/                        汇总失败、语义证据和隔离清理
+    risks/                          风险登记、跨进程与模拟字段对照
+    probes/                         手动探针材料，不编入业务包
     support/                        假时钟、合成主体、假端与可观测接收器
   apps/macos/
+    Probe/                          M0.3 Swift 外壳与 Codable 消费方
     Hestia.xcodeproj/                App target 与共享 scheme
     Packages/HestiaKit/             SwiftPM 契约客户端、状态投影及测试
     Hestia/  HestiaTests/           SwiftUI、AppKit、系统生命周期适配
   apps/android/
+    probe/                          M0.3 Kotlin/JVM 消费方，非 APK
     gradlew  gradle/  settings.gradle.kts
     app/                            Compose、Room、同步与平台入口
   packaging/macos/                  PyInstaller spec、代理模板、组装与检查
@@ -49,7 +54,7 @@
     decisions/                      以后变更的简短决策记录
 ```
 
-- **M0 第一次提交不建空目录森林**。先落根工具、CI、独立入口、契约、最小 SQLite 路径、假端与测试。为打包和消费方试验增加必要的 Swift／Kotlin 最小目标；正式 UI、模型适配、记忆与复杂调度按 M1 以后实际用例进入。以上结构是归属，不代表 B0 要完成整张树。
+- **M0 第一次提交不建空目录森林**。0.1 先落根工具、CI 定义、契约与测试；0.2 落独立入口、最小 SQLite 路径和假端。为打包和消费方试验增加必要的 Swift／Kotlin 最小目标；正式 UI、模型适配、记忆与复杂调度按 M1 以后实际用例进入。以上结构是归属，不代表 B0 要完成整张树。
 - 只在根部维护一个 Python 项目和一份锁。Python import 名为 `hestia_core`，可执行入口 `hestia-core` 与 `python -m hestia_core` 共用启动函数。Swift Package 与 Android Gradle 各自独立；Gradle Wrapper 随仓，脚本和来源元数据一起评审。
 - `contracts/v1/` 是唯一可编辑的协议源。资源副本随构建生成，检查内容摘要相同，禁止手改。迁移的唯一源在 `src/hestia_core/resources/migrations/`，适配器负责调用；冻结态必须能读取，不能依赖当前工作目录。
 - `docs/review/X1-cancel.csv` 是独立对照答案，不复制到业务包。新实现从输入重建顺序再比输出，不读取答案来决定状态。真实密钥、签名材料、私人日志、模型历史、本机数据库、Gradle 本地路径、构建缓存与测试报告不入库。保留必要的锁文件、共享 scheme 和无敏感信息的验收样例；不使用全局 `*.json`、`*.csv` 之类误伤现有设计数据的忽略规则。
@@ -98,6 +103,10 @@
 ```
 
 同主体、已获准且原件未到时，Core 可以确认“已登记阻止”，不能回“已撤回外部操作”。随后重传两次原请求均不产生受限操作；如果外部交接在先，则保存真实结果或待核。原请求独立分支、同号不同主体、权限失效、顺序颠倒分别测试。协议层通过仅表示结构合法，不等于取得许可。
+
+M0.2 保留上面的整次取消样例，另加[局部取消与独立多意图](../../contracts/examples/v1/scoped.json)：创建给出单个 `intent_id` 或一组互异的 `intent_ids`，局部取消给出 `scope=one_intent` 和目标 `intent_id`。只在合成会话中验证，尚无真实设备写端。
+
+M0.3 的[投影生成器](../../src/hestia_core/adapters/projection.py)只处理已限定主体和单一意图的回执。读端共用[正反对照](../../scripts/consumers.py)，输出分别核对应用内状态与锁屏文案；用于模型的字段另取白名单。
 
 首批至少覆盖创建、取消、状态查询、受理结果、登记状态和真实效果回执。设备与 UI 投影只取当前用途所需字段。记录 `pending_transfer`、`received`、`accepted`、`registered`、`effect_unknown`、`completed` 所属对象，**不是单一状态字段按顺序递增**；另分阶段呈现、已读和停催。参见 [E1 接口](../planning/E1-模块顺序与依赖.md#contract) 与 [16C](../tasks/16C-插话修改与中断恢复.md#epoch)。
 

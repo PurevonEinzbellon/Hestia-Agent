@@ -1,0 +1,95 @@
+name: Hestia checks
+
+on:
+  pull_request:
+  push:
+    branches: [main, codex/m0.5-baseline, codex/m0.5-fault]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - name: Validate stage and compare PR baseline
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -IB scripts/plan.py
+
+  portable:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - run: make install-tools
+      - run: make bootstrap
+      - run: make check
+      - name: G13 reject the faulty X1 test double
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/m0.5-fault'
+        run: make probe-ci-fault
+
+  macos:
+    needs: [plan, portable]
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - run: make install-tools
+      - run: make bootstrap
+      - run: make bootstrap-macos
+      - run: make check-macos
+
+  android:
+    needs: [plan, portable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - run: make install-tools
+      - run: make bootstrap
+      - run: make bootstrap-android
+      - name: Kotlin/JVM projection only (no APK)
+        run: make check-android
+
+  gate:
+    if: ${{ always() }}
+    needs: [plan, portable, macos, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - name: Require all planned checks
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: python3 -IB scripts/gate.py

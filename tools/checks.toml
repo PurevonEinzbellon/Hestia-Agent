@@ -1,0 +1,14 @@
+stage = "M2"
+required = ["portable", "macos", "android"]
+
+[suites]
+check-docs = "tests/docs"
+check-core = "tests/unit"
+check-contracts = "tests/contract"
+check-integration = "tests/integration"
+check-replay = "tests/replay"
+check-boundaries = "tests/fault"
+check-risks = "tests/risks"
+check-handoff = "tests/handoff"
+check-m1 = "tests/m1"
+check-m2 = "tests/m2"

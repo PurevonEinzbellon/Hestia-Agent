@@ -1,0 +1,259 @@
+[
+  {
+    "id": "old-version",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 0,
+      "kind": "create_request",
+      "request_id": "request-01",
+      "intent_id": "intent-01",
+      "occurred_at": "2026-12-22T08:00:00+08:00"
+    }
+  },
+  {
+    "id": "future-cancel",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 2,
+      "kind": "cancel_request",
+      "request_id": "control-02",
+      "target_request_id": "request-01",
+      "scope": "all_intents",
+      "occurred_at": "2026-12-22T08:05:00+08:00"
+    }
+  },
+  {
+    "id": "unknown-control",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "control_receipt",
+      "request_id": "control-02",
+      "receipt_id": "receipt-02",
+      "target_request_id": "request-01",
+      "scope": "all_intents",
+      "control_version": 2,
+      "control_epoch": 2,
+      "control_status": "block_recorded",
+      "received_at": "2026-12-22T00:05:01Z"
+    }
+  },
+  {
+    "id": "unknown-command",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "erase_request",
+      "request_id": "request-01",
+      "intent_id": "intent-01",
+      "occurred_at": "2026-12-22T08:00:00+08:00"
+    }
+  },
+  {
+    "id": "unknown-scope",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "cancel_request",
+      "request_id": "control-02",
+      "target_request_id": "request-01",
+      "scope": "all_requests",
+      "occurred_at": "2026-12-22T08:05:00+08:00"
+    }
+  },
+  {
+    "id": "self-target",
+    "expected": "self_target",
+    "message": {
+      "protocol_version": 1,
+      "kind": "cancel_request",
+      "request_id": "control-02",
+      "target_request_id": "control-02",
+      "scope": "all_intents",
+      "occurred_at": "2026-12-22T08:05:00+08:00"
+    }
+  },
+  {
+    "id": "missing-target",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "cancel_request",
+      "request_id": "control-02",
+      "scope": "all_intents",
+      "occurred_at": "2026-12-22T08:05:00+08:00"
+    }
+  },
+  {
+    "id": "null-intent",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "create_request",
+      "request_id": "request-01",
+      "intent_id": null,
+      "occurred_at": "2026-12-22T08:00:00+08:00"
+    }
+  },
+  {
+    "id": "owner-in-body",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "create_request",
+      "request_id": "request-01",
+      "intent_id": "intent-01",
+      "occurred_at": "2026-12-22T08:00:00+08:00",
+      "owner_id": "actor-a"
+    }
+  },
+  {
+    "id": "invalid-calendar",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "create_request",
+      "request_id": "request-01",
+      "intent_id": "intent-01",
+      "occurred_at": "2026-02-30T08:00:00Z"
+    }
+  },
+  {
+    "id": "local-time",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "query_status",
+      "request_id": "query-03",
+      "target_request_id": "request-01",
+      "occurred_at": "2026-12-22T08:06:00"
+    }
+  },
+  {
+    "id": "wrong-type",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": true,
+      "kind": "create_request",
+      "request_id": "request-01",
+      "intent_id": "intent-01",
+      "occurred_at": "2026-12-22T08:00:00+08:00"
+    }
+  },
+  {
+    "id": "revision-overflow",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "acceptance_receipt",
+      "request_id": "request-01",
+      "receipt_id": "receipt-01",
+      "intent_id": "intent-01",
+      "task_id": "task-01",
+      "task_revision": 2147483648,
+      "control_epoch": 1,
+      "acceptance_status": "accepted",
+      "received_at": "2026-12-22T00:01:00Z"
+    }
+  },
+  {
+    "id": "missing-attempt",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "effect_receipt",
+      "request_id": "request-01",
+      "receipt_id": "receipt-04",
+      "instance_id": "instance-01",
+      "operation_id": "operation-01",
+      "effect_status": "effect_unknown",
+      "occurred_at": "2026-12-22T00:04:00Z",
+      "received_at": "2026-12-22T00:04:01Z"
+    }
+  },
+  {
+    "id": "registered-as-completed",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "registration_status",
+      "request_id": "request-01",
+      "receipt_id": "receipt-03",
+      "instance_id": "instance-01",
+      "registration_status": "completed",
+      "received_at": "2026-12-22T00:02:00Z"
+    }
+  },
+  {
+    "id": "unsafe-error",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "error",
+      "request_id": "request-01",
+      "code": "request_conflict",
+      "next_step": "query_status",
+      "reconcile": true,
+      "body": "SYNTHETIC-ONLY"
+    }
+  },
+  {
+    "id": "pending-as-accepted",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "macos",
+      "request_id": "request-01",
+      "transfer_status": "pending_transfer",
+      "acceptance_status": "accepted"
+    }
+  },
+  {
+    "id": "private-draft",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "android",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "draft": "SYNTHETIC-ONLY"
+    }
+  },
+  {
+    "id": "unknown-completion",
+    "expected": "invalid_contract",
+    "message": {
+      "protocol_version": 1,
+      "kind": "status_projection",
+      "client": "macos",
+      "request_id": "request-01",
+      "transfer_status": "received",
+      "acceptance_status": "accepted",
+      "registration_status": "registered",
+      "effect_status": "effect_unknown",
+      "completed": true
+    }
+  },
+  {
+    "id": "duplicate-key",
+    "expected": "duplicate_key",
+    "raw": "{\"protocol_version\":2,\"protocol_\\u0076ersion\":1,\"kind\":\"create_request\",\"request_id\":\"request-01\",\"intent_id\":\"intent-01\",\"occurred_at\":\"2026-12-22T08:00:00+08:00\"}"
+  },
+  {
+    "id": "non-finite",
+    "expected": "invalid_number",
+    "raw": "{\"protocol_version\":NaN,\"kind\":\"create_request\",\"request_id\":\"request-01\",\"intent_id\":\"intent-01\",\"occurred_at\":\"2026-12-22T08:00:00+08:00\"}"
+  },
+  {
+    "id": "float-version",
+    "expected": "invalid_number",
+    "raw": "{\"protocol_version\":1.0,\"kind\":\"create_request\",\"request_id\":\"request-01\",\"intent_id\":\"intent-01\",\"occurred_at\":\"2026-12-22T08:00:00+08:00\"}"
+  },
+  {
+    "id": "malformed",
+    "expected": "invalid_json",
+    "raw": "{\"protocol_version\":1,\"kind\":\"create_request\",\"request_id\":\"request-01\",\"intent_id\":\"intent-01\",\"occurred_at\":\"2026-12-22T08:00:00+08:00\""
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "name": "hestia-codegraph",
+  "private": true,
+  "dependencies": {
+    "@google-cloud/spannercg": "0.1.19",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Shared local-only CLI and Codex entry point for the Hestia checkout."""
+
+import argparse
+import fcntl
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+CACHE = ROOT / ".tools/codegraph"
+NODE = CACHE / "node"
+PYREFLY = CACHE / "pyrefly/bin/pyrefly"
+CLI = CACHE / "node_modules/@google-cloud/spannercg/dist/bin/codegraph.js"
+SCIP = CACHE / "python.scip"
+STAMP = CACHE / "indexed"
+DB = ROOT / ".spannercg/spannercg.db"
+ENV = {
+    "TMPDIR": str(CACHE / "tmp"),
+    "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+    "LANG": "en_US.UTF-8",
+    "CI": "1",
+    "DO_NOT_TRACK": "1",
+    "SPANNERCG_NO_UPDATE_CHECK": "1",
+    "SPANNERCG_NO_DAEMON": "1",
+    "SPANNERCG_STORE_SOURCE": "0",
+    "NODE_NO_WARNINGS": "1",
+    "NO_COLOR": "1",
+}
+
+
+def fingerprint():
+    # Include untracked and unstaged work. A HEAD-only cache misses local development.
+    raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], env=ENV
+    )
+    digest = hashlib.sha256()
+    python = []
+    for name in sorted(raw.split(b"\0")):
+        path = Path(os.fsdecode(name))
+        if path.suffix in {".md", ".csv", ".plist"} or path.is_symlink() or not path.is_file():
+            continue
+        digest.update(name + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+        if path.suffix == ".py":
+            python.append(str(path))
+    return digest.hexdigest(), python
+
+
+def refresh(force):
+    key, python = fingerprint()
+    if (
+        not force
+        and DB.is_file()
+        and SCIP.is_file()
+        and STAMP.exists()
+        and STAMP.read_text() == key
+    ):
+        return
+    STAMP.unlink(missing_ok=True)
+    SCIP.unlink(missing_ok=True)
+    version = ".".join(Path(".python-version").read_text().strip().split(".")[:2])
+    report = CACHE / "pyrefly.log"
+    with report.open("wb") as log:
+        result = subprocess.run(
+            [
+                PYREFLY,
+                "check",
+                "--python-version",
+                version,
+                "--skip-interpreter-query",
+                "--site-packages-path",
+                f".venv/lib/python{version}/site-packages",
+                "--search-path",
+                "src",
+                "--search-path",
+                ".",
+                "--report-scip",
+                SCIP,
+                "--",
+                *python,
+            ],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            env=ENV,
+            timeout=35,
+        )
+    # Pyrefly also writes SCIP on type errors. Keep diagnostics separate from mypy.
+    if result.returncode not in (0, 1) or not SCIP.is_file() or not SCIP.stat().st_size:
+        sys.exit(f"SCIP generation failed; see {report}")
+    build = subprocess.run(
+        [NODE, CLI, "index", "--no-store-source", "--scip", SCIP],
+        env=ENV,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=35,
+    )
+    (CACHE / "index.log").write_text(build.stdout)
+    coverage = re.search(r"SCIP overlay: (\d+) edges over (\d+)/(\d+) documents", build.stdout)
+    if (
+        build.returncode
+        or not DB.is_file()
+        or not coverage
+        or not int(coverage[1])
+        or not int(coverage[2]) == int(coverage[3]) == len(python)
+    ):
+        sys.exit(f"Incomplete SpannerCG/SCIP index; see {CACHE / 'index.log'}")
+    if fingerprint()[0] != key:
+        sys.exit("Worktree changed during indexing; retry the query.")
+    STAMP.write_text(key)
+
+
+def main():
+    os.chdir(ROOT)
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "action",
+        choices=[
+            "serve",
+            "status",
+            "refresh",
+            "node",
+            "callers",
+            "callees",
+            "query",
+            "impact",
+            "affected",
+            "explore",
+        ],
+    )
+    parser.add_argument("target", nargs="?")
+    parser.add_argument("--depth", type=int, choices=range(1, 11))
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    action = args.action
+    if not all(p.is_file() for p in (CLI, NODE, PYREFLY)):
+        sys.exit("Local index tools missing; run tools/codegraph/install to prepare them.")
+    if action == "serve":
+        env = {**ENV, "HOME": str(CACHE / "home"), "NODE_PATH": str(CACHE / "node_modules")}
+        os.execve(NODE, [NODE, HERE / "mcp.cjs"], env)
+    if action not in ("status", "refresh"):
+        if not args.target or args.target.startswith(("-", "/")) or ".." in args.target.split("/"):
+            parser.error("Provide a symbol, search text or repo-relative source path.")
+    command = [NODE, CLI, "status" if action == "refresh" else action]
+    if action == "explore":
+        command.extend(["--no-daemon", "--max-files", "3"])
+    if action in ("impact", "affected"):
+        command.extend(["--depth", str(args.depth or (4 if action == "impact" else 1))])
+    if action == "affected":
+        command.extend(["--filter", "**/test_*.py"])
+    if action in ("callers", "callees"):
+        command.extend(["--limit", "100"])
+    if args.json:
+        command.append("--json")
+    if args.target:
+        command.append(args.target)
+    # No independent file watcher: it would replace semantic edges with name matches.
+    with (
+        (CACHE / "lock").open("a") as lock,
+        tempfile.TemporaryDirectory(prefix="hestia-cg-", dir="/tmp") as home,
+    ):
+        # Never inherit the user's machine-level Spanner/Google Cloud profile.
+        ENV["HOME"] = home
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        refresh(action == "refresh")
+        if action in ("status", "refresh"):
+            for logfile in ("index.log", "pyrefly.log"):
+                for line in (CACHE / logfile).read_text().splitlines():
+                    if "edges over" in line or re.search(r"INFO +\d+ errors?", line):
+                        print(line, flush=True)
+        sys.exit(subprocess.call(command, env=ENV))
+
+
+if __name__ == "__main__":
+    main()

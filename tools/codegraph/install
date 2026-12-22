@@ -1,0 +1,22 @@
+#!/bin/sh
+# Explicit network step. The graph and its dependencies are not part of the app.
+set -eu
+umask 077
+cd "$(dirname "$0")/../.."
+root=$PWD
+cache="$root/.tools/codegraph"
+node=$(command -v node)
+uv="$root/.tools/uv/bin/uv"
+if [ ! -x "$uv" ]; then uv=$(command -v uv); fi
+test -x .venv/bin/python || { echo "Run make bootstrap first." >&2; exit 1; }
+"$node" -e 'const [m,n] = process.versions.node.split(".").map(Number);
+  if (!(m >= 24 || (m === 22 && n >= 16))) throw Error("Need Node 22.16+ or 24+")'
+mkdir -p "$cache/home" "$cache/tmp"
+cp tools/codegraph/package*.json "$cache/"
+env -i HOME="$cache/home" TMPDIR="$cache/tmp" PATH="$PATH" \
+  npm ci --prefix "$cache" --ignore-scripts --no-fund --no-audit
+env -i HOME="$cache/home" TMPDIR="$cache/tmp" PATH="$PATH" UV_CACHE_DIR="$root/.tools/cache" \
+  "$uv" pip install --no-config --python .venv/bin/python --target "$cache/pyrefly" \
+  --only-binary=:all: --no-deps pyrefly==1.5.3
+ln -sfn "$node" "$cache/node"
+exec tools/codegraph/graph refresh
