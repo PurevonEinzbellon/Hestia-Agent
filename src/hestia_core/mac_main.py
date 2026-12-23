@@ -24,9 +24,9 @@ async def main() -> None:
     helper = Path(sys.executable).resolve().parents[2]
     info = plistlib.loads((helper / "Contents/Info.plist").read_bytes())
     app_id = str(info["CFBundleIdentifier"]).removesuffix(".core")
-    if app_id not in {"org.hestia.m2", "org.hestia.m2.verify", "org.hestia.m2.check"}:
+    if app_id not in {"org.hestia.m3a", "org.hestia.m3a.verify", "org.hestia.m3a.check"}:
         raise ValueError("invalid_installation")
-    check = app_id == "org.hestia.m2.check"
+    check = app_id == "org.hestia.m3a.check"
     home = Path(os.environ["HOME"] if check else pwd.getpwuid(os.getuid()).pw_dir)
     directory = home / "Library/Application Support" / app_id
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)

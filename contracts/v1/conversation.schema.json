@@ -4,6 +4,10 @@
   "$defs":{
     "id":{"type":"string","minLength":1,"maxLength":128,"not":{"pattern":"[^A-Za-z0-9._:-]"}},
     "generation":{"type":"string","pattern":"^[a-f0-9]{32}$","maxLength":32},
+    "memoryTarget":{
+      "properties":{"target":{"$ref":"#/$defs/generation"},"revision":{"type":"integer","minimum":1,"maximum":2147483646}},
+      "required":["target","revision"]
+    },
     "write":{
       "properties":{"request_id":{"$ref":"#/$defs/id"},"occurred_at":{"type":"integer","minimum":946684800,"maximum":4102444799}},
       "required":["request_id","occurred_at"]
@@ -31,6 +35,36 @@
       "required":["target","claim"],
       "if":{"properties":{"kind":{"enum":["retry","switch_once"]}}},
       "then":{"properties":{"grant":{"$ref":"#/$defs/generation"}},"required":["grant"]}
+    },
+    {
+      "properties":{"kind":{"const":"memory_list"},"offset":{"type":"integer","minimum":0,"maximum":2147483647}},
+      "required":["offset"]
+    },
+    {
+      "$ref":"#/$defs/write",
+      "properties":{"kind":{"const":"memory_capture"},"enabled":{"type":"boolean"}},
+      "required":["enabled"]
+    },
+    {
+      "$ref":"#/$defs/memoryTarget",
+      "properties":{"kind":{"const":"memory_review"},"scope":{"const":"local_memory_only"}},
+      "required":["scope"]
+    },
+    {
+      "allOf":[{"$ref":"#/$defs/write"},{"$ref":"#/$defs/memoryTarget"}],
+      "properties":{"kind":{"const":"memory_delete"},"scope":{"const":"local_memory_only"},"claim":{"$ref":"#/$defs/generation"}},
+      "required":["scope","claim"]
+    },
+    {
+      "allOf":[{"$ref":"#/$defs/write"},{"$ref":"#/$defs/memoryTarget"}],
+      "properties":{"kind":{"const":"memory_disable"},"purpose":{"enum":["proactive","recall","cloud"]}},
+      "required":["purpose"]
+    },
+    {
+      "allOf":[{"$ref":"#/$defs/write"},{"$ref":"#/$defs/memoryTarget"}],
+      "properties":{"kind":{"const":"memory_correct"},"text":{"type":"string","minLength":1,"maxLength":160},
+      "zone":{"type":"string","minLength":1,"maxLength":64,"pattern":"^[a-zA-Z0-9_+/-]+$"}},
+      "required":["text","zone"]
     },
     {
       "properties":{"kind":{"const":"dialogue"},"offset":{"type":"integer","minimum":0,"maximum":2147483647}},

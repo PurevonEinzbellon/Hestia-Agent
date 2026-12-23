@@ -1,7 +1,16 @@
 import SwiftUI
 import AppKit
 
-enum Page: String, CaseIterable { case talk = "主对话", tasks = "委托", settings = "模型与用量" }
+enum Page: String, CaseIterable { case talk = "主对话", tasks = "委托", memory = "记忆", settings = "模型与用量" }
+
+struct LocalMemoryAnswer: Decodable, Sendable {
+    struct Reference: Decodable, Sendable {
+        let memory_id: String
+        let revision: Int
+    }
+    let text, status: String
+    let references: [Reference]
+}
 
 struct Turn: Decodable, Identifiable, Sendable {
     struct Part: Decodable, Identifiable, Sendable {
@@ -90,7 +99,9 @@ struct TalkField: View {
             }
             Toggle("新输入仅本机处理", isOn: $model.localOnly)
                 .toggleStyle(.checkbox).font(.callout)
-            Text(model.localOnly || model.mainGrant == nil ? "新输入不发给模型 · 仍保留短期对话，不撤回已发请求" : "仅用示例 · 闲聊和引用的前文会发给 DeepSeek。不希望外发时请勾选仅本机。")
+            Text(model.localOnly || model.mainGrant == nil
+                 ? "不发给模型 · 明确记忆回忆也只在本机处理；明确说“记住”会单独保存到本机。"
+                 : "仅用示例 · 闲聊和引用前文会发给 DeepSeek；明确记忆回忆只在本机处理。明确说“记住”会单独保存到本机。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.disabled(model.busy || model.pending != nil || model.dialogue == nil || model.view?.isolated == true)
     }
@@ -161,11 +172,29 @@ struct Timeline: View {
                     if model.dialogue?.worker_error == true { Text("部分回答异常，请核查尝试记录。").foregroundStyle(.orange) }
                     if model.view?.isolated == true {
                         Text("恢复检查点不一致，旧对话与用量已隔离。请保留当前资料，仍可在委托页停止或取消。")
-                    } else if let turns = model.dialogue?.turns, !turns.isEmpty {
-                        ForEach(turns.reversed()) { ExchangeRow(model: model, turn: $0) }
                     } else {
-                        ContentUnavailableView("从一件小事开始", systemImage: "bubble.left.and.text.bubble.right",
-                            description: Text("试试「明天下午三点提醒我交材料，五点截止」。\n浏览委托不会改变输入对象。"))
+                        if let question = model.memoryQuestion, let answer = model.memoryAnswer {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Spacer(minLength: 36)
+                                    Text(question).textSelection(.enabled).padding(12)
+                                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                                }
+                                Label("Hestia · 本机记忆回忆", systemImage: "flame.fill")
+                                    .foregroundStyle(.orange).font(.caption)
+                                Text(answer.text).textSelection(.enabled).lineSpacing(4)
+                                Text(answer.references.isEmpty
+                                     ? "仅本机查询 · 未引用可用记忆 · 回答未保存到对话"
+                                     : "仅本机查询 · 当前版本依据 \(answer.references.count) 条 · 回答未保存到对话")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if let turns = model.dialogue?.turns, !turns.isEmpty {
+                            ForEach(turns.reversed()) { ExchangeRow(model: model, turn: $0) }
+                        } else if model.memoryAnswer == nil {
+                            ContentUnavailableView("从一件小事开始", systemImage: "bubble.left.and.text.bubble.right",
+                                description: Text("试试「明天下午三点提醒我交材料，五点截止」。\n浏览委托不会改变输入对象。"))
+                        }
                     }
                 }.padding(22)
             }.defaultScrollAnchor(.bottom, for: .initialOffset)

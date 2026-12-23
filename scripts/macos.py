@@ -1,4 +1,4 @@
-"""Build and verify the G08 CLI sample and separate M2 desktop variants."""
+"""Build and verify the G08 CLI sample and isolated M3 desktop variants."""
 
 import hashlib
 import json
@@ -37,9 +37,9 @@ def clean_env(directory: Path) -> dict[str, str]:
 def build(stage: Path, uv: Path, mode: str = "probe") -> Path:
     identifier = {
         "probe": "org.hestia.probe",
-        "app": "org.hestia.m2",
-        "verify": "org.hestia.m2.verify",
-        "check": "org.hestia.m2.check",
+        "app": "org.hestia.m3a",
+        "verify": "org.hestia.m3a.verify",
+        "check": "org.hestia.m3a.check",
     }[mode]
     env = clean_env(stage) | {
         "UV_CACHE_DIR": str(ROOT / ".tools/cache"),
@@ -281,7 +281,7 @@ def desktop(uv: Path, mode: str) -> None:
             destination = Path(tmp).resolve() / "run"
             destination.mkdir()
         else:
-            destination = Path(tempfile.mkdtemp(prefix=f"Hestia M2 {mode} ", dir=output))
+            destination = Path(tempfile.mkdtemp(prefix=f"Hestia M3 {mode} ", dir=output))
         app = destination / built.name
         shutil.move(built, app)
         verify_layout(app)
@@ -291,12 +291,14 @@ def desktop(uv: Path, mode: str) -> None:
             SCHEMA.with_name("conversation.schema.json"),
             Path("migrations/003_conversation.sql"),
             Path("migrations/004_restore_guard.sql"),
+            Path("migrations/005_memory.sql"),
+            Path("migrations/006_memory_dependencies.sql"),
         ]:
             source = ROOT / path if path.suffix == ".json" else ROOT / SQL.parent / path.name
             require(
                 digest(app / HELPER / "Contents/Resources/hestia_core/resources" / path)
                 == digest(source),
-                "随包 M2 资源不一致",
+                "随包 M3 资源不一致",
             )
         if mode == "check":
             with tempfile.TemporaryDirectory(dir="/tmp", prefix="hm-") as folder:
@@ -304,8 +306,9 @@ def desktop(uv: Path, mode: str) -> None:
                     [app / SHELL, "smoke"], env=clean_env(Path(folder)), check=True, timeout=45
                 )
                 support = Path(folder) / "Library/Application Support"
-                local = support / "org.hestia.m2.check/control.head"
-                witness = support / "org.hestia.m2.check.guard/restore.head"
+                local = support / "org.hestia.m3a.check/control.head"
+                witness = support / "org.hestia.m3a.check.guard/restore.head"
+                memory_manifest = Path(str(witness) + ".memory.json")
                 require(
                     len(local.read_bytes()) == 32
                     and local.read_bytes() == witness.read_bytes()
@@ -314,7 +317,42 @@ def desktop(uv: Path, mode: str) -> None:
                     and witness.stat().st_mode & 0o077 == 0,
                     "冻结态配置目录外的恢复见证不符",
                 )
-                print("B2 frozen: independent restore witness OK", flush=True)
+                require(
+                    memory_manifest.is_file()
+                    and not memory_manifest.is_symlink()
+                    and memory_manifest.stat().st_mode & 0o077 == 0,
+                    "冻结态无正文记忆恢复清单不符",
+                )
+                manifest = json.loads(memory_manifest.read_text(encoding="utf-8"))
+                require(
+                    isinstance(manifest, dict)
+                    and set(manifest) == {"schema", "revisions", "sources"}
+                    and type(manifest["schema"]) is int
+                    and manifest["schema"] == 1
+                    and isinstance(manifest["revisions"], list)
+                    and isinstance(manifest["sources"], list)
+                    and all(
+                        isinstance(row, dict)
+                        and set(row)
+                        == {"principal", "memory_id", "revision", "deleted", "changed_at"}
+                        and isinstance(row["principal"], str)
+                        and isinstance(row["memory_id"], str)
+                        and type(row["revision"]) is int
+                        and type(row["deleted"]) is bool
+                        and type(row["changed_at"]) is int
+                        for row in manifest["revisions"]
+                    )
+                    and all(
+                        isinstance(row, dict)
+                        and set(row) == {"principal", "source_id", "blocked_at"}
+                        and isinstance(row["principal"], str)
+                        and isinstance(row["source_id"], str)
+                        and type(row["blocked_at"]) is int
+                        for row in manifest["sources"]
+                    ),
+                    "冻结态记忆恢复清单格式或隐私字段不符",
+                )
+                print("M3 frozen: independent restore heads and memory manifest OK", flush=True)
         else:
             print(app, flush=True)
 

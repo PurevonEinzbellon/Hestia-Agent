@@ -36,6 +36,7 @@ async def test_v2_backup_interrupt_quarantine(
     with monkeypatch.context() as patch:
         patch.setattr(checkpoint, "conversation", keep_v2)
         patch.setattr(checkpoint.Heads, "enroll", legacy_head)
+        patch.setattr(checkpoint, "memory", lambda *args, **kwargs: None)
         async with open_book(tmp_path, clock=FakeClock(), submit=lambda n: None) as book:
             await book.handle(USER, alarm())
             await book.tick()
@@ -174,6 +175,7 @@ async def test_v3_upgrade_failure_and_scoped_backup(
     path = tmp_path / "core.sqlite3"
     with monkeypatch.context() as patch:
         patch.setattr(checkpoint.Heads, "enroll", legacy_head)
+        patch.setattr(checkpoint, "memory", lambda *args, **kwargs: None)
         async with opened(tmp_path, model, seed=False) as chat:
             await chat.submit(USER, say(chat, "q", "sample-only-transcript"))
             await asyncio.gather(*chat.jobs)
@@ -200,7 +202,16 @@ async def test_v3_upgrade_failure_and_scoped_backup(
             assert state["turns"][0]["text"] == "sample-only-transcript"
             assert len(state["usage"]) == len(await rows(chat.book)) == 1
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (4,)
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+        assert {
+            "memory_items",
+            "memory_dependencies",
+            "memory_source_fences",
+            "memory_revision_fences",
+            "memory_capture_settings",
+        } <= tables
+    assert (tmp_path / "restore.head.memory.json").is_file()
     snapshots = list(tmp_path.glob("before-v4-*.sqlite3"))
     assert len(snapshots) == 2
     for snapshot in snapshots:

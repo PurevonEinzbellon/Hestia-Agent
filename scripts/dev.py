@@ -182,7 +182,7 @@ def check(target: str, uv: Path) -> None:
             paths.append(SUITES["check-integration"])
         if target == "probe-ci-fault":
             paths = ["tests/probes/guard_fault.py"]
-        print("M2 portable:", *paths, flush=True)
+        print("M3 portable:", *paths, flush=True)
         execute(
             "pytest",
             "-p",
@@ -196,7 +196,17 @@ def check(target: str, uv: Path) -> None:
             "-q",
             *(
                 ["-s"]
-                if target in ("check-replay", "probe-ci-fault", "check-m1", "check-m2")
+                if target
+                in (
+                    "check-replay",
+                    "probe-ci-fault",
+                    "check-m1",
+                    "check-m2",
+                    "check-m3a",
+                    "check-m3b",
+                    "check-m3c",
+                    "check-m3d",
+                )
                 else []
             ),
             "--tb=short",
@@ -240,7 +250,7 @@ def main(target: str) -> int:
         return 2
     if target == "check-all":
         print(
-            f"M2: portable (uv {UV_VERSION}, CPython {PATCH}); macos (arm64, Swift 6, bundle); android (JDK 17, Kotlin/JVM)",
+            f"M3: portable (uv {UV_VERSION}, CPython {PATCH}); macos (arm64, Swift 6, bundle); android (JDK 17, Kotlin/JVM)",
             flush=True,
         )
     try:

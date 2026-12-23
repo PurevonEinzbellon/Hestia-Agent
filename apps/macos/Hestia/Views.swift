@@ -49,7 +49,7 @@ struct PlanEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if draft.editing == nil {
-                TextField("写一件要记住的事", text: $draft.title).textFieldStyle(.roundedBorder)
+                TextField("填写备忘或提醒事项", text: $draft.title).textFieldStyle(.roundedBorder)
                 Picker("类型", selection: $draft.type) {
                     ForEach(TaskType.allCases, id: \.self) { Text($0.rawValue) }
                 }.labelsHidden().pickerStyle(.segmented)
@@ -274,7 +274,10 @@ struct Desktop: View {
                         Text(model.mainGrant == nil ? "模型已关闭 · 本机委托照常" : "DeepSeek Flash · 已授权对话")
                             .font(.callout).foregroundStyle(.secondary)
                     }
-                    Button(model.hidden ? "显示内容" : "隐藏内容") { model.hidden.toggle() }
+                    Button(model.hidden ? "显示内容" : "隐藏内容") {
+                        model.hidden.toggle()
+                        if model.hidden { model.clearMemoryAnswer() }
+                    }
                     Divider()
                     ServicePanel(model: model)
                     Divider()
@@ -286,6 +289,8 @@ struct Desktop: View {
                 ContentUnavailableView("内容已隐藏", systemImage: "eye.slash")
             } else if model.page == .talk {
                 Timeline(model: model)
+            } else if model.page == .memory {
+                MemoryList(model: model)
             } else if model.page == .settings {
                 ModelSettings(model: model)
             } else {
@@ -327,5 +332,6 @@ struct Desktop: View {
             }.frame(minWidth: 300, idealWidth: 330, maxWidth: 400)
             }
         }.frame(minWidth: 900, minHeight: 610).background(Color(nsColor: .windowBackgroundColor))
+            .onChange(of: model.page) { if model.page != .talk { model.clearMemoryAnswer() } }
     }
 }

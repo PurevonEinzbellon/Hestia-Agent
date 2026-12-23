@@ -8,11 +8,13 @@ from datetime import UTC, datetime
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from hestia_core.application.memory import remember
 from hestia_core.application.ports import Ledger
 from hestia_core.application.reminders import Book
 from hestia_core.domain.control import Command, Key, Message, Session
 from hestia_core.domain.conversation import Part, Turn
 from hestia_core.domain.language import CONDITIONAL, LABELS, Proposal, propose, split
+from hestia_core.domain.memory import declaration
 from hestia_core.domain.reminder import Action, Reminder
 from hestia_core.domain.speech import Restriction, restriction
 
@@ -117,6 +119,19 @@ def route(book: Book, ledger: Ledger, session: Session, command: Command, data: 
     if re.search(r"sk-[A-Za-z0-9_-]{12,}", text):
         raise ValueError("credential_in_speech")
     limit = restriction(text)
+    note = declaration(text)
+    # Only the complete, validated declaration and its own restrictions qualify.
+    # A time word in the fact plus a cloud ban is not a global history withdrawal.
+    if note and not (target or data.get("parent") or data.get("replace")):
+        return remember(
+            ledger,
+            book.principal,
+            note,
+            command.request_id,
+            anchor,
+            zone.key,
+            int(book.clock.now().timestamp()),
+        )
     tasks = ledger.candidates(book.principal, text, target)
     clauses = [s.strip() for s in split(text) if s.strip(" ，,。")]
     if not 1 <= len(clauses) <= 8:

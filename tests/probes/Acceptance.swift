@@ -5,11 +5,113 @@ import ServiceManagement
 // Compiled only into the synthetic check/verification builds.
 @MainActor
 enum Acceptance {
+    private static func verifyMemory() throws {
+        let list = Command(kind: "memory_list", offset: 0)
+        var captureOff = Command.write("memory_capture")
+        captureOff.enabled = false
+        guard try Client.exchange(captureOff).receipt?.kind == "memory_capture_receipt",
+              try Client.exchange(list).automatic_capture == false else { throw ServiceError.failed }
+        var disabledExperience = Command.write("say")
+        disabledExperience.zone = "Asia/Shanghai"
+        disabledExperience.text = "我第一次独立做成了蛋糕"
+        _ = try Client.exchange(disabledExperience)
+        guard try Client.exchange(list).memories?.isEmpty == true else { throw ServiceError.failed }
+        var input = Command.write("say")
+        input.zone = "Asia/Shanghai"
+        input.text = "记住：我第一次独立做成了蛋糕，但别主动提"
+        let saved = try Client.exchange(input)
+        guard let item = try Client.exchange(list).memories?.first,
+              item.revision == 1, item.fact == "我第一次独立做成了蛋糕",
+              item.proactive_blocked, !item.cloud_authorized, !item.recall_blocked,
+              saved.receipt?.target == item.id, saved.receipt?.action == "remember",
+              try Client.exchange(input).receipt?.target == item.id else { throw ServiceError.failed }
+        _ = try Client.exchange(item.command("memory_disable", purpose: "cloud"))
+        guard let next = try Client.exchange(list).memories?.first, next.cloud_blocked,
+              next.revision == 2 else { throw ServiceError.failed }
+        var recall = Command.write("say")
+        recall.zone = "Asia/Shanghai"
+        recall.text = "我那天说第一次独立做成了什么？"
+        let recalled = try Client.exchange(recall)
+        guard recalled.memory_answer?.status == "supported",
+              recalled.memory_answer?.text.contains("蛋糕") == true,
+              recalled.memory_answer?.references.first?.revision == 2,
+              try Client.exchange(Command(kind: "dialogue", offset: 0)).usage?.isEmpty == true
+        else { throw ServiceError.failed }
+        let review = try Client.exchange(next.command("memory_review"))
+        _ = try Client.exchange(next.command("memory_correct", text: "我第一次独立做成了饼干"))
+        do {
+            _ = try Client.exchange(next.command("memory_delete", claim: review.claim))
+            throw ServiceError.failed
+        } catch ServiceError.refused("stale_revision") {}
+        try Client.drain(explicit: true)
+        _ = try Client.start(resume: true)
+        let page = try Client.exchange(list)
+        guard page.memories?.count == 1, let current = page.memories?.first,
+              current.id == item.id, current.revision == 3, current.fact == "我第一次独立做成了饼干",
+              current.cloud_blocked, current.proactive_blocked else { throw ServiceError.failed }
+        let corrected = try Client.exchange(recall)
+        guard corrected.memory_answer?.status == "supported",
+              corrected.memory_answer?.text.contains("饼干") == true,
+              corrected.memory_answer?.text.contains("蛋糕") == false,
+              corrected.memory_answer?.references.first?.revision == 3 else { throw ServiceError.failed }
+        _ = try Client.exchange(current.command("memory_disable", purpose: "recall"))
+        let blocked = try Client.exchange(recall)
+        guard blocked.memory_answer?.status == "none",
+              blocked.memory_answer?.text.contains("饼干") == false,
+              blocked.memory_answer?.references.isEmpty == true else { throw ServiceError.failed }
+        guard let disabled = try Client.exchange(list).memories?.first, disabled.revision == 4 else {
+            throw ServiceError.failed
+        }
+        let confirmed = try Client.exchange(disabled.command("memory_review"))
+        guard confirmed.memory?.fact == current.fact else { throw ServiceError.failed }
+        let delete = disabled.command("memory_delete", claim: confirmed.claim)
+        _ = try Client.exchange(delete)
+        _ = try Client.exchange(delete)
+        _ = try Client.exchange(input)
+        var captureOn = Command.write("memory_capture")
+        captureOn.enabled = true
+        _ = try Client.exchange(captureOn)
+        var experience = Command.write("say")
+        experience.zone = "Asia/Shanghai"
+        experience.text = "早安，今天第一次自己把蛋糕做成了，居然成功了！"
+        _ = try Client.exchange(experience)
+        guard let savedExperience = try Client.exchange(list).memories?.first,
+              savedExperience.reason == "experience",
+              savedExperience.fact == "第一次独立做成蛋糕",
+              savedExperience.source_id == experience.request_id,
+              let experienceTurn = try Client.exchange(Command(kind: "dialogue", offset: 0)).turns?.first,
+              experienceTurn.parts.contains(where: { $0.kind == "memory_saved" }) else {
+            throw ServiceError.failed
+        }
+        var experienceQuestion = Command.write("say")
+        experienceQuestion.zone = "Asia/Shanghai"
+        experienceQuestion.text = "我之前说第一次独立做成了什么？"
+        let experienceAnswer = try Client.exchange(experienceQuestion)
+        guard experienceAnswer.memory_answer?.status == "supported",
+              experienceAnswer.memory_answer?.text.contains("经历摘要") == true,
+              experienceAnswer.memory_answer?.text.contains("蛋糕") == true else {
+            throw ServiceError.failed
+        }
+        let experienceReview = try Client.exchange(savedExperience.command("memory_review"))
+        let experienceDelete = savedExperience.command("memory_delete", claim: experienceReview.claim)
+        _ = try Client.exchange(experienceDelete)
+        try Client.drain(explicit: true)
+        _ = try Client.start(resume: true)
+        let history = try Client.exchange(Command(kind: "dialogue", offset: 0))
+        guard try Client.exchange(list).memories?.isEmpty == true, history.usage?.isEmpty == true,
+              history.turns?.contains(where: { $0.request_id == recall.request_id }) == false,
+              try Client.exchange(Client.snapshot).tasks?.count == 2 else { throw ServiceError.failed }
+        let afterDelete = try Client.exchange(recall)
+        guard afterDelete.memory_answer?.status == "none",
+              afterDelete.memory_answer?.references.isEmpty == true else { throw ServiceError.failed }
+        print("M3 frozen: explicit and automatic capture, local recall, dependency fences, deletion and restart OK")
+    }
+
     static func run(_ name: String) throws {
         let reply: Reply
         switch name {
         case "review-window":
-            guard Client.identifier == "org.hestia.m2.check" else { throw ServiceError.failed }
+            guard Client.identifier == "org.hestia.m3a.check" else { throw ServiceError.failed }
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
             let model = Model()
@@ -38,11 +140,22 @@ enum Acceptance {
             root.cacheDisplay(in: root.bounds, to: bitmap)
             guard let image = bitmap.representation(using: .png, properties: [:]) else { throw ServiceError.failed }
             try image.write(to: URL(fileURLWithPath: "Hestia-review.png"), options: .withoutOverwriting)
+            var note = Command.write("say")
+            note.text = "记住：我第一次独立做成了蛋糕，但别主动提"
+            note.zone = "Asia/Shanghai"
+            _ = try Client.exchange(note)
+            model.page = .memory
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
+            guard model.memoryPage?.memories?.count == 1,
+                  let preview = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { throw ServiceError.failed }
+            root.cacheDisplay(in: root.bounds, to: preview)
+            guard let png = preview.representation(using: .png, properties: [:]) else { throw ServiceError.failed }
+            try png.write(to: URL(fileURLWithPath: "Hestia-memory.png"), options: .withoutOverwriting)
             window.close()
             guard !window.isVisible else { throw ServiceError.failed }
             reply = try Client.exchange(Client.snapshot)
         case "live-flash":
-            guard Client.identifier == "org.hestia.m2.check", let key = readLine() else { throw ServiceError.failed }
+            guard Client.identifier == "org.hestia.m3a.check", let key = readLine() else { throw ServiceError.failed }
             reply = try Client.start(resume: true)
             defer { try? Client.drain(explicit: true) }
             let history = Command(kind: "dialogue", offset: 0)
@@ -193,6 +306,7 @@ enum Acceptance {
             let restarted = try Client.start(resume: true)
             guard restarted.tasks?.count == 2, restarted.tasks?.first?.paused == true,
                   try Client.exchange(history).turns?.count == 4 + privacyCases.count else { throw ServiceError.failed }
+            try verifyMemory()
             print("B2 frozen: local-only action gate and M2.1 privacy controls OK")
             print("B2 frozen: preview, grant/revoke, local only, protected input, mixed, repeat, explicit pause, restart OK")
             guard reply.tasks?.first?.status == "cancelled",

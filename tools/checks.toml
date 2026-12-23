@@ -1,4 +1,4 @@
-stage = "M2"
+stage = "M3"
 required = ["portable", "macos", "android"]
 
 [suites]
@@ -12,3 +12,7 @@ check-risks = "tests/risks"
 check-handoff = "tests/handoff"
 check-m1 = "tests/m1"
 check-m2 = "tests/m2"
+check-m3a = "tests/m3a"
+check-m3b = "tests/m3b"
+check-m3c = "tests/m3c"
+check-m3d = "tests/m3d"

@@ -22,14 +22,29 @@ def _rollback(db: sqlite3.Connection) -> None:
 
 def _initialize(db: sqlite3.Connection, heads: checkpoint.Heads | None = None) -> bool:
     version = db.execute("PRAGMA user_version").fetchone()[0]
+    initial_version = version
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
     if heads and version < 2 and (heads.local.exists() or heads.witness.exists()):
         raise RuntimeError("stale_database")
-    if version in (3, 4) and heads:
+    if version in (5, 6) and heads:
+        if "memory_items" not in tables:
+            raise RuntimeError("incomplete_database")
+        tables.remove("memory_items")
+        if version == 6:
+            required_memory_tables = {
+                "memory_dependencies",
+                "memory_source_fences",
+                "memory_revision_fences",
+                "memory_capture_settings",
+            }
+            if not required_memory_tables <= tables:
+                raise RuntimeError("incomplete_database")
+            tables -= required_memory_tables
+    if version in (3, 4, 5, 6) and heads:
         if not {"turns", "model_attempts"} <= tables:
             raise RuntimeError("incomplete_database")
         tables -= {"turns", "model_attempts"}
-    if version in (2, 3, 4) and heads:
+    if version in (2, 3, 4, 5, 6) and heads:
         if not checkpoint.TABLES <= tables:
             raise RuntimeError("incomplete_database")
         tables -= checkpoint.TABLES
@@ -40,6 +55,7 @@ def _initialize(db: sqlite3.Connection, heads: checkpoint.Heads | None = None) -
     mode = db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
     db.execute("PRAGMA foreign_keys=ON")
     db.execute("PRAGMA synchronous=FULL")
+    db.execute("PRAGMA secure_delete=ON")
     if (
         mode != "wal"
         or db.execute("PRAGMA foreign_keys").fetchone()[0] != 1
@@ -94,6 +110,44 @@ def _initialize(db: sqlite3.Connection, heads: checkpoint.Heads | None = None) -
         checkpoint.conversation(db, heads.local, backup=version == 2)
     if version < 4 and not heads.enroll(db, backup=version == 3):
         return True
+    if not heads.current(db):
+        if version == 6:
+            heads.merge_memory_revocations(db, trusted=False)
+        return True
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version < 5:
+        checkpoint.memory(db, heads.local, backup=version == 4)
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+    if 5 <= version < 6:
+        checkpoint.memory_dependencies(
+            db, heads.local, backup=version == 5 and initial_version == 5
+        )
+    if db.execute("PRAGMA user_version").fetchone()[0] == 6:
+        # Version 6 introduced the external, body-free memory manifest. It may
+        # be bootstrapped once during an authenticated migration, but a missing
+        # manifest on an already-v6 profile is evidence loss, not an invitation
+        # to recreate the witness from the database it is meant to protect.
+        if not heads.merge_memory_revocations(db, trusted=initial_version < 6):
+            return True
+        incomplete_memory = db.execute(
+            """SELECT 1 FROM memory_items m LEFT JOIN memory_dependencies d
+                 ON d.principal=m.principal AND d.memory_id=m.memory_id
+               WHERE d.memory_id IS NULL OR d.revision!=m.revision OR
+                 (m.body IS NOT NULL AND (d.active!=1 OR d.source_id IS NOT json_extract(m.body,'$.fact_source')
+                   OR d.source_revision IS NULL)) OR
+                 (m.body IS NULL AND (d.active!=0 OR d.source_id IS NOT NULL OR d.source_revision IS NOT NULL))
+               UNION ALL
+               SELECT 1 FROM memory_dependencies d JOIN memory_source_fences f
+                 ON f.principal=d.principal AND f.source_id=d.source_id
+               WHERE d.active=1
+               UNION ALL
+               SELECT 1 FROM memory_revision_fences f JOIN memory_items m
+                 ON m.principal=f.principal AND m.memory_id=f.memory_id
+               WHERE m.revision<f.revision OR (f.deleted=1 AND m.body IS NOT NULL)
+               LIMIT 1"""
+        ).fetchone()
+        if incomplete_memory:
+            raise RuntimeError("incomplete_memory")
     return not heads.current(db)
 
 
@@ -124,13 +178,16 @@ class _Writer:
             if self._heads and not self.quarantined and not self._heads.current(db):
                 self.quarantined = True
             before = db.total_changes
-            result = change(SqlLedger(db))
+            ledger = SqlLedger(db)
+            result = change(ledger)
             if self._heads and not self.quarantined and db.total_changes != before:
                 # Publish the fence FIRST. An interruption in this small gap must
                 # quarantine, never authorise an old copy to produce new effects.
                 self.quarantined = True
                 value = uuid4().hex
                 db.execute("UPDATE service SET checkpoint=?", (value,))
+                if ledger.memory_revocations_changed:
+                    self._heads.publish_memory_revocations(db)
                 self._heads.publish(value)
                 db.execute("COMMIT")
                 self.quarantined = False

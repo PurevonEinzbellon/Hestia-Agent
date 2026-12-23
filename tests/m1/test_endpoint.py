@@ -27,6 +27,9 @@ async def connection(
     api: LocalEndpoint,
 ) -> AsyncGenerator[tuple[asyncio.StreamReader, asyncio.StreamWriter]]:
     host, peer = socket.socketpair()
+    # A full, bounded memory page exceeds Darwin's small socketpair buffer.
+    # Keep the offline sendmsg guard in place even for local integration tests.
+    host.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
     server = asyncio.create_task(api.serve(*await asyncio.open_unix_connection(sock=host)))
     reader, writer = await asyncio.open_unix_connection(sock=peer)
     try:

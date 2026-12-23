@@ -1,4 +1,4 @@
-"""M2 speech boundaries. A chat grant never authorizes memory operations."""
+"""Local speech boundaries. A chat grant never authorizes memory operations."""
 
 import re
 import unicodedata
@@ -9,16 +9,19 @@ from hestia_core.domain.language import STYLE, clause_body, split
 
 class Restriction(Enum):
     LOCAL = "已按本机限制处理，本条未发给模型。"
-    MEMORY = "本版不支持长期记忆操作，本条未发给模型。备忘需明确说“记下”。"
+    MEMORY = (
+        "本条未发给模型，未写入记忆。请单独说“记住：我喜欢烘焙”这类本人陈述，或到「记忆」管理。"
+    )
+    MANAGE = "本条未发给模型。请到「记忆」选择具体条目查看或操作，未改动记忆或旧对话。"
     TOPIC = (
-        "本条未发给模型。本版不支持长期记忆或主动话题设置，未更改旧对话的续接资格。"
+        "本条未发给模型。不支持猜测主动话题的对象。请到「记忆」选择具体条目，未更改旧对话的续接资格。"
         "如需停用某段旧对话，请引用它并明确说“忘掉这件事”。"
     )
     CLARIFY = "本条未发给模型。请说明要限制的内容或范围；也可勾选“新输入仅本机处理”。"
     REFERENCE = "本条未发给模型。请用“接着说”引用要停用的旧对话，未删除或停用其他对话。"
     HISTORY = (
         "本条未发给模型。已停止旧对话的续接、重试和未交付回答。"
-        "本版无长期记忆，未删除本机记录；已发内容无法收回。"
+        "未删除本机记录；长期记忆请到「记忆」单独处理。已发内容无法收回。"
         "要停用后续新对话的模型，请到「模型与用量」撤销全部授权。"
     )
 
@@ -73,6 +76,11 @@ _UNCLEAR = re.compile(
     r"^(?:请你?|麻烦你?|你)?(?:先|千万)?(?:别|不许|不要|不准|禁止|不需要|不用|请勿|勿)"
     r"(?!再?提醒|再?催|忘了提醒|取消|改|做了|暂停|恢复|完成)"
 )
+_MANAGE = re.compile(
+    r"(?:停用|禁用|关闭|禁止)(?:问答引用|云端使用|主动提起)|记忆(?:清单|列表|详情|条目|内容|用途|权限|来源|.*(?:停用|禁用|删除|清除|更正|纠正|撤回))"
+    r"|(?:这条|那条|我的|本机|长期|关于.*的)记忆"
+    r"|(?:列出|查看|看看|查询|显示|管理|更正|修改|纠正|停用|禁用|撤回|撤销|清除|删除|删掉|忘掉|忘记).*记忆"
+)
 _MEMORY = re.compile(
     r"记住|长期记忆|存入记忆|保存.*记忆|(?:别|不要|不准|禁止|不要再|不许|不用|勿)(?:再)?(?:记|保存|存储|留存|记录)"
 )
@@ -87,8 +95,12 @@ def restriction(text: str) -> Restriction | None:
     clauses = [clause_body(compact(s)) for s in split(text)]
     # Deny the entire submission, but do not infer authority to revoke history
     # by combining an unrelated date, a style instruction and an export noun.
-    controls = [_TOPIC.sub(";", s) for s in clauses if not STYLE.fullmatch(s)]
-    if _WITHDRAW.search(_KEEP.sub(";", value)) or any(
+    # Exclude memory-only clauses from history revocation, but never drop
+    # an independent "忘了那次" or an explicit restriction on old chat.
+    management = {s for s in clauses if _MANAGE.search(s)}
+    history = [s for s in clauses if s not in management or re.search(r"对话|聊天|前文|历史", s)]
+    controls = [_TOPIC.sub(";", s) for s in history if not STYLE.fullmatch(s)]
+    if _WITHDRAW.search(_KEEP.sub(";", ";".join(history) if management else value)) or any(
         _PAST.search(s) and _external_denial(s) for s in controls
     ):
         return Restriction.HISTORY
@@ -97,6 +109,8 @@ def restriction(text: str) -> Restriction | None:
             if re.search(r"\?|吗$|么$|能不能|能否|可否|可以|能帮", clause):
                 return Restriction.CLARIFY
             return Restriction.REFERENCE
+    if management:
+        return Restriction.MANAGE
     # A request about who starts a topic is not a request to discard context.
     if _TOPIC.search(value):
         return Restriction.TOPIC
@@ -123,7 +137,8 @@ _EFFECT = re.compile(
     r"(?:记住|忘掉|忘记|删除|删掉|清除|清空|抹去|遗忘)(?:了|成功|完成)|"
     r"(?:已(?:经)?|我会)(?:为你|帮你)?(?:更正|纠正|更新|修改|保存).{0,16}(?:记忆|记录|偏好)|"
     r"(?:以后|今后|我)(?:都)?(?:不会再|不再)(?:主动)?(?:提起?|说起|引用|聊|谈)|"
-    r"(?:记忆|记录)(?:已经|已)(?:更新|保存|更正|修改|清理|移除)"
+    r"(?:记忆|记录)(?:已经|已)(?:更新|保存|更正|修改|清理|移除|固定|停用|禁用)|"
+    r"(?:已(?:经)?|我会|我将)(?:为你|帮你)?(?:固定|停用|禁止|禁用).{0,20}(?:记忆|问答引用|主动提|云端用途|云端使用)"
 )
 
 

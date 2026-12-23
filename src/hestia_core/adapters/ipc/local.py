@@ -43,7 +43,7 @@ class LocalEndpoint:
         nonce = uuid4().hex
         hello: Message = {
             "protocol_version": 1,
-            "capability": "mac_dialogue_v1" if self.dialogue else "local_reminders_v1",
+            "capability": "mac_memory_v1" if self.dialogue else "local_reminders_v1",
             "generation": self.generation,
             "nonce": nonce,
         }
@@ -108,6 +108,8 @@ class LocalEndpoint:
                     "restore_isolated",
                     "no_active_alarm",
                     "invalid_title",
+                    "invalid_memory",
+                    "review_required",
                     "invalid_transition",
                 }:
                     code = "invalid_command"

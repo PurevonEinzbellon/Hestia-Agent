@@ -25,6 +25,7 @@ def main() -> None:
                 timeout=25,
             )
         print(output / "Hestia-review.png", flush=True)
+        print(output / "Hestia-memory.png", flush=True)
         if args.authorized_flash:
             with (
                 tempfile.TemporaryDirectory(dir="/tmp", prefix="h2-") as home,

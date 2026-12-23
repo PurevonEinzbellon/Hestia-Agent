@@ -31,3 +31,39 @@ Mac 0.7.2 客户端和内置 Core 沿用 0.7.0 的能力名与 JSON 契约；握
 - `hermes_preview` 只取明确选中的小型 YAML/JSON 文本及别名；返回官方地址、模型、协议、别名冲突及能否选用的布尔值。预览不生成 grant。`bind_model` 固定官方 Flash、submitted_chat、主或备用角色，要求本次 epoch 和独立凭据；`revoke_model` 按 epoch 撤销全部授权。配置命令不落库，回执不含原文或凭据，丢失后重查，不自动重放。授权代次不是认证凭据。
 - `retry`、`switch_once`、`dismiss` 各有独立的请求号、发生秒、目标对话号和当前 claim。前两者只对失败的回答有效，使用本次明确选定的授权；备用不带历史。一次选择不改默认。取消回答不取消已经受理的任务。
 - `usage` 每项有独立 attempt_id、所属请求、序次、线路、交接标记、结果、计量版本。usage 缺失时保留 Token 预留；已知输入含缓存，输出含推理明细。reference_nanos 为公开价参考区间（十亿分之一美元）；micros 与 currency 只用于已确认金额。无账单证据时保持 null。更正只经可信内部接口，客户端不能伪造结算。
+
+## M3A 本机扩展：mac_memory_v1
+
+M3A 0.8.0 的 Mac 与内置 Core 引入此能力名，M3B–D 沿用它和 v1 私有握手，每连接一条命令，保留上述委托、主对话、授权及用量接口。[对话契约](conversation.schema.json)新增严格白名单。只接受当前主体有控制权的有效会话；旧库隔离返回 `restore_isolated`，不能当作空清单。记忆管理不向模型、Android 或普通投影开放。
+
+- `say`：仅在整条为明确的本人记忆声明且没有 target、parent、replace 时固定保存。即使携带聊天 grant 也不构造模型请求。成功回 `memory_receipt`，action=remember；时间线为 local / remember，正文不重复写入。不能确定时保留本机说明，记忆管理语言不执行按词猜测的更正或删除。M2 的对话停用不删除长期条目。
+- `memory_list + offset`：返回 `memories`（新增在前，每页 20 条，含管理详情）和 `more`。memory_id 为服务端生成的 32 位小写十六进制标识；revision 为当前整数版本。fact 仅是用户提交的陈述，subject=self、reason=explicit。source_id/source_at/zone 是初始请求、提交秒及区名；fact_source/fact_at/fact_zone 为当前正文依据。recorded_at、changed_at 是本机首次及最后变更秒，不表示事件发生时间。proactive_blocked、recall_blocked、cloud_blocked 为条目禁令；cloud_authorized 固定为 false。
+- 其余均带 `target + revision`，指确切记忆及所见版本。`memory_correct` 另需 text、zone；`memory_disable` 需 purpose=proactive、recall 或 cloud，只收紧该用途。两者递增版本；旧版或已删目标返回 `stale_revision`。正文不合格返回 `invalid_memory`，识别到密钥类输入返回 `credential_in_speech`。
+- `memory_review` 是删除前复核，scope 固定为 `local_memory_only`。回 memory、scope 和短期 claim，不改库。必须向本人展示该版本内容与后果，确认后才发 `memory_delete`，带相同范围、目标、版本与 claim。同一 Core 主体仅保留最近一次复核；120 秒后、重启或目标变更时失效，重新复核。错误令牌返回 `review_required`。删除回执 cleanup=local_logical，不覆盖独立对话、委托、外部副本或物理介质。
+- 除 list、review 外，写命令另需稳定 request_id 和 occurred_at。回执包含 kind=memory_receipt、request_id、action、target、revision；停用另带 purpose，删除另带 scope 与 cleanup。仅证明此次写入，重传原命令可取原回执，不再次执行或恢复旧版本。同号异体冲突。管理命令不接受 grant、主体或自报状态；原模型用途仍只有 submitted_chat。
+
+## M3B 本机扩展：显式记忆回忆
+
+0.9.0 沿用 `mac_memory_v1`、`conversation.schema.json` 的 `say` 输入和 v5 存储，不新增请求命令或迁移。Core 只对无 `target`、`parent`、`replace` 且未受整条输入隐私限制的独立回忆问题运行本机词项检索。混合委托、假设、引用和普通输入继续走既有路径，不会顺带取得记忆上下文。
+
+- 一次清楚的本人回忆问题只授权本次本机读取，不形成长期用途授权。候选限定为当前主体、当前有效版本、未删除且 `recall_blocked=false` 的条目。禁止主动提起不屏蔽用户直接询问；停用问答引用、删除和版本纠正即时生效。相似度并列时返回澄清，不选择最近或最新来猜。
+- 命中时，成功响应在既有 `ok` 与无正文 `receipt` 外，可附 `memory_answer`：`text`、`status`（`supported` / `partial` / `ambiguous` / `none`）及 `references`（当前 `memory_id + revision` 列表）。引用为空表示无足够可用证据或需要澄清。部分已知时明确未记录的属性；不能把摘要说成逐字原话。
+- `memory_answer` 仅由 Core 经当前本机 IPC 连接交给 Mac UI。它不写入 `commands.receipts`、`turns`、`usage`、备份副本或模型 Prompt；此请求不发起 HTTP。若普通聊天 grant 同时存在，也不改变此规则。Swift 端只在当前界面进程内短暂显示。
+- IPC 回复丢失时用同一个 `say` request 重放。持久收据仍只有 `turn_receipt`；Core 按当前记忆版本重新计算临时回答。因此删除或纠正后重放不会恢复旧答案。
+- `cloud_authorized` 仍固定为 false。M3B 没有主动联想、模型摘要、后台扫描、手机同步或跨设备删除承诺。普通 `submitted_chat` 授权不是长期记忆用途授权。
+
+## M3C 本机扩展：自动经历摘要
+
+M3C 沿用 `say`，只在无 `target`、`parent`、`replace` 的普通直接输入中识别固定第一人称里程碑模板。有限匹配写入 `reason=experience` 的当前摘要，来源是该条直接请求；引语、假设、他人、混合控制／委托或关联输入不自动写入。没有新增请求，也不会为提炼额外调用模型。
+
+- `memory_capture + enabled` 是独立本机设置命令，按主体持久化并回 `memory_capture_receipt`。`memory_list` 的 `automatic_capture` 返回当前设置。默认开启；关闭只停止以后自动捕获，不删除已有记录，也不阻止显式 `remember`。
+- 自动摘要条目经 `memory_list` 返回 `reason=experience`，仍带 `memory_id + revision + source_id`，subject=self 且 `cloud_authorized=false`。回答必须通过同一个 M3B 当前证据过滤；自动捕获本身不获得主动提起或云端用途。
+- 只承诺固定合成句型的回归门槛，不承诺任意中文改写、跨句指代或自然经历都能正确自动写入。
+
+## M3D 存储扩展：SQLite v6 来源依赖和恢复栅栏
+
+M3D 的 `006_memory_dependencies.sql` 由 Core 内部迁移，不改变 IPC 命令形状。版本表把当前 `memory_id + revision` 绑定至当前 `source_id + source_revision`；另有来源 fence、修订／删除 fence 和捕获设置表。旧 v5 仅在现有 restore head 验证通过后迁移，回填当前未删除条目的直接依赖，不重放历史消息。
+
+- 更正／删除在一个 Core 写事务中更新主记录、当前依赖和无正文栅栏；旧来源迟到提交返回 stale revision。删除后的 tombstone 不会因重放或恢复旧 SQLite 而自动复活。
+- Core 在 SQLite 事务提交前，将无正文 fence 原子持久化在 guard 目录的 `restore.head.memory.json`，然后发布常规 head。重启发现清单领先时，先合并栅栏并隐藏旧正文；manifest 丢失、损坏或 schema 未知则进入 Core 恢复隔离，不以当前数据库自行重建已存在 v6 的见证。
+- 恢复边界：本地 guard 见证不能检测业务库、profile head、guard head 与 manifest 被同时同步恢复到同一旧快照。不会据此声称防御系统级全盘回滚、用户导出或外部副本。

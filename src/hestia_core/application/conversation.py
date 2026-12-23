@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from hestia_core.application.core import RequestConflict
 from hestia_core.application.dialogue import route
+from hestia_core.application.memory import MemoryControls, capture_experience, memory_receipt
 from hestia_core.application.ports import Ledger
 from hestia_core.application.reminders import Book
 from hestia_core.domain.control import Command, Key, Message, Session
@@ -18,6 +19,7 @@ from hestia_core.domain.conversation import (
     DRAFT,
     MAX_TRIES,
     Attempt,
+    Part,
     Prompt,
     Response,
     Turn,
@@ -25,6 +27,7 @@ from hestia_core.domain.conversation import (
     admissible,
 )
 from hestia_core.domain.language import review_draft
+from hestia_core.domain.memory_recall import MemoryAnswer, is_memory_question, recall
 from hestia_core.domain.speech import claims_effect, restriction
 
 type Gate = Callable[[Callable[[], None]], Awaitable[bool]]
@@ -51,6 +54,7 @@ class Conversation:
     def __init__(self, book: Book, *, timeout: float = 30) -> None:
         self.book = book
         self.owner = book.principal
+        self.memory = MemoryControls(self.owner)
         self.timeout = timeout
         self.grants: dict[str, Grant] = {}
         self.epoch = uuid4().hex
@@ -152,6 +156,16 @@ class Conversation:
             binding=grant.id,
         ), Job(attempt, prompt, grant.client)
 
+    async def memory_view(self, session: Session, data: Message) -> Message:
+        def read(ledger: Ledger) -> Message:
+            self.book.verify(ledger, session, control=True)
+            if self.closed or self.book.store.quarantined:
+                raise ValueError("restore_isolated")
+            return self.memory.read(ledger, data, self.book.clock.monotonic())
+
+        async with self.lock:
+            return await self.book.store.transaction(read)
+
     async def submit(self, session: Session, data: Message) -> Message:
         request, kind = str(data["request_id"]), str(data["kind"])
         key = Key(self.owner, request)
@@ -164,16 +178,60 @@ class Conversation:
             digest,
         )
 
-        def accept(ledger: Ledger) -> tuple[Message, Job | None]:
+        def recall_answer(ledger: Ledger) -> MemoryAnswer | None:
+            if (
+                kind != "say"
+                or data.get("target")
+                or data.get("parent")
+                or data.get("replace")
+                or restriction(str(data.get("text", "")))
+            ):
+                return None
+            text = str(data["text"])
+            if not is_memory_question(text):
+                return None
+            offset = 0
+            memories = []
+            while True:
+                page = ledger.memories(self.owner, offset, 100)
+                memories.extend(page)
+                if len(page) < 100:
+                    break
+                offset += len(page)
+            return recall(text, memories)
+
+        def accept(ledger: Ledger) -> tuple[Message, Job | None, MemoryAnswer | None]:
             self.book.verify(ledger, session, control=True)
             if self.closed or self.book.store.quarantined:
                 raise ValueError("restore_isolated")
             if existing := ledger.entry(key):
                 if digest != existing.digest:
                     raise RequestConflict(key)
-                return existing.receipts[0], None
+                return existing.receipts[0], None, recall_answer(ledger)
             self._prune(ledger)
             ledger.remember(session, cmd, self.book.clock.now())
+            if answer := recall_answer(ledger):
+                recall_receipt: Message = {"request_id": request, "kind": "turn_receipt"}
+                # Keep only a content-free receipt. The answer is returned over this
+                # one local IPC exchange and is never durable or model-visible.
+                ledger.save_receipts(key, (recall_receipt,))
+                return recall_receipt, None, answer
+            if kind == "memory_capture":
+                enabled = data["enabled"] is True
+                ledger.set_memory_capture_enabled(self.owner, enabled, self.now())
+                effect: Message = {
+                    "request_id": request,
+                    "kind": "memory_capture_receipt",
+                    "enabled": enabled,
+                }
+                ledger.save_receipts(key, (effect,))
+                return effect, None, None
+            if kind in ("memory_correct", "memory_disable", "memory_delete"):
+                effect = self.memory.change(
+                    ledger, cmd, data, self.now(), self.book.clock.monotonic()
+                )
+                ledger.save_receipts(key, (effect,))
+                return effect, None, None
             role = "backup" if kind == "switch_once" else "main"
             grant = self.grants.get(role)
             valid = grant is not None and data.get("grant") == grant.id
@@ -191,6 +249,30 @@ class Conversation:
                         self.owner, replace(old, status="withdrawn", reason="replaced")
                     )
                 turn = route(self.book, ledger, session, cmd, data)
+                if not data.get("target") and not data.get("parent") and not data.get("replace"):
+                    item = capture_experience(
+                        ledger,
+                        self.owner,
+                        str(data["text"]),
+                        request,
+                        int(str(data["occurred_at"])),
+                        str(data["zone"]),
+                        self.now(),
+                    )
+                    if item:
+                        turn = replace(
+                            turn,
+                            parts=turn.parts
+                            + (
+                                Part(
+                                    uuid4().hex,
+                                    "memory_saved",
+                                    "已自动保存一条本机经历摘要，可在「记忆」中查看、纠正或删除。",
+                                    item.memory_id,
+                                    item.revision,
+                                ),
+                            ),
+                        )
                 if turn.question:
                     if grant and valid:
                         turn, job = self._reserve(ledger, turn, role, grant)
@@ -220,16 +302,21 @@ class Conversation:
             ledger.save_turn(self.owner, turn)
             self._prune(ledger)
             receipt: Message = {"request_id": request, "kind": "turn_receipt"}
+            part = turn.parts[0]
+            if part.kind == "remember" and part.target and part.revision:
+                receipt = memory_receipt(request, part.kind, part.target, part.revision)
             ledger.save_receipts(key, (receipt,))
-            return receipt, job
+            return receipt, job, None
 
         async with self.lock:
-            receipt, job = await self.book.store.transaction(accept)
+            receipt, job, answer = await self.book.store.transaction(accept)
             self.book.changed.set()
             if job:
                 task = asyncio.create_task(self._run(job))
                 self.jobs.add(task)
                 task.add_done_callback(self._done)
+            if answer:
+                return {**receipt, "memory_answer": asdict(answer)}
             return receipt
 
     def _done(self, task: asyncio.Task[None]) -> None:

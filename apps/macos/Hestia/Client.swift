@@ -25,8 +25,9 @@ struct Command: Encodable, Sendable {
     var revision: Int?
     var until: Int?
     var offset: Int?
-    var text, zone, grant, parent, replace, claim: String?
+    var text, zone, grant, parent, replace, claim, scope: String?
     var epoch, role, token, model, purpose, source, alias: String?
+    var enabled: Bool?
 
     static func write(_ kind: String, task: LocalTask? = nil) -> Command {
         Command(kind: kind, request_id: UUID().uuidString, occurred_at: Int(Date().timeIntervalSince1970),
@@ -53,7 +54,17 @@ struct LocalTask: Decodable, Identifiable, Sendable {
 }
 
 struct Reply: Decodable, Sendable {
-    struct Receipt: Decodable, Sendable { let request_id, kind: String }
+    struct Receipt: Decodable, Sendable {
+        let request_id, kind: String
+        let action, target, purpose, scope, cleanup: String?
+        let revision: Int?
+        let enabled: Bool?
+    }
+    let memories: [PinnedMemory]?
+    let memory: PinnedMemory?
+    let more: Bool?
+    let automatic_capture: Bool?
+    let claim, scope: String?
     let ok: Bool
     let code, mode: String?
     let permission: Int?
@@ -65,6 +76,7 @@ struct Reply: Decodable, Sendable {
     let turns: [Turn]?
     let usage: [Charge]?
     let preview: Mapping?
+    let memory_answer: LocalMemoryAnswer?
     let worker_error: Bool?
 }
 
@@ -79,7 +91,7 @@ enum Client {
     static let agentName = identifier + ".core.plist"
     static var agent: SMAppService { .agent(plistName: agentName) }
     static var profile: URL {
-        let home = identifier == "org.hestia.m2.check"
+        let home = identifier == "org.hestia.m3a.check"
             ? URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"]!)
             : FileManager.default.homeDirectoryForCurrentUser
         return home.appendingPathComponent("Library/Application Support/" + identifier)
@@ -142,7 +154,7 @@ enum Client {
         struct Hello: Decodable { let protocol_version: Int; let capability, generation, nonce: String }
         let data = try frame()
         let hello = try JSONDecoder().decode(Hello.self, from: data)
-        guard hello.protocol_version == 1, hello.capability == "mac_dialogue_v1",
+        guard hello.protocol_version == 1, hello.capability == "mac_memory_v1",
               hello.generation.count == 32, hello.nonce.count == 32 else { throw ServiceError.incompatible }
         try sendFrame(data)
         try sendFrame(JSONEncoder().encode(command))
@@ -151,6 +163,26 @@ enum Client {
         guard response.receipt?.request_id == command.request_id,
               command.kind != "snapshot" || response.tasks != nil,
               command.kind != "dialogue" || (response.epoch != nil && response.turns != nil && response.usage != nil) else { throw ServiceError.incompatible }
+        if command.kind == "memory_list" {
+            guard let items = response.memories, items.count <= 20, response.more != nil,
+                  response.automatic_capture != nil,
+                  items.allSatisfy({ $0.subject == "self" && ["explicit", "experience"].contains($0.reason) && !$0.cloud_authorized })
+            else { throw ServiceError.incompatible }
+        } else if command.kind == "memory_review" {
+            guard let item = response.memory, item.id == command.target, item.revision == command.revision,
+                  response.claim?.count == 32, response.scope == "local_memory_only"
+            else { throw ServiceError.incompatible }
+        } else if command.kind == "memory_capture" {
+            guard let receipt = response.receipt, receipt.kind == "memory_capture_receipt",
+                  receipt.request_id == command.request_id, receipt.enabled == command.enabled
+            else { throw ServiceError.incompatible }
+        } else if command.kind.hasPrefix("memory_") {
+            guard let receipt = response.receipt, receipt.kind == "memory_receipt",
+                  receipt.target == command.target, receipt.action == String(command.kind.dropFirst(7)),
+                  receipt.revision == (command.revision ?? 0) + 1, receipt.purpose == command.purpose,
+                  receipt.scope == command.scope, command.kind != "memory_delete" || receipt.cleanup == "local_logical"
+            else { throw ServiceError.incompatible }
+        }
         return response
     }
 
@@ -165,7 +197,7 @@ enum Client {
                 try agent.register()
             }
         } else {
-            if identifier != "org.hestia.m2.check" {
+            if identifier != "org.hestia.m3a.check" {
                 guard LSRegisterURL(helper as CFURL, true) == noErr else { throw ServiceError.failed }
             }
             let task = Process()

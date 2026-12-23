@@ -11,6 +11,12 @@ from hestia_core.domain.control import Message, Session
 
 KINDS = (
     "say",
+    "memory_list",
+    "memory_review",
+    "memory_correct",
+    "memory_disable",
+    "memory_delete",
+    "memory_capture",
     "retry",
     "switch_once",
     "dismiss",
@@ -29,6 +35,8 @@ class DialogueAPI:
     async def handle(self, session: Session, payload: bytes) -> Message:
         data = self.contract.decode(payload)
         kind = data["kind"]
+        if kind in ("memory_list", "memory_review"):
+            return {"ok": True, **await self.service.memory_view(session, data)}
         if kind == "dialogue":
             return {"ok": True, **await self.service.snapshot(session, int(str(data["offset"])))}
         if kind == "hermes_preview":
@@ -45,10 +53,15 @@ class DialogueAPI:
                 session, str(data["epoch"]), str(data.get("role", "main")), client
             )
             return {"ok": True}
-        if kind == "say":
+        if kind in ("say", "memory_correct"):
             try:
                 ZoneInfo(str(data["zone"]))
                 str(data["text"]).encode()
             except ZoneInfoNotFoundError, OSError, ValueError:
                 raise ValueError("invalid_window") from None
-        return {"ok": True, "receipt": await self.service.submit(session, data)}
+        receipt = dict(await self.service.submit(session, data))
+        answer = receipt.pop("memory_answer", None)
+        response: Message = {"ok": True, "receipt": receipt}
+        if answer is not None:
+            response["memory_answer"] = answer
+        return response

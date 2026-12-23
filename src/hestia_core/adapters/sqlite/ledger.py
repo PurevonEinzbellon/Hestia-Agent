@@ -17,12 +17,160 @@ from hestia_core.domain.control import (
     timestamp,
 )
 from hestia_core.domain.conversation import Attempt, Part, Turn, Usage
+from hestia_core.domain.memory import Memory
 from hestia_core.domain.reminder import Notice, Reminder, Schedule
 
 
 class SqlLedger:
     def __init__(self, db: sqlite3.Connection) -> None:
         self._db = db
+        self.memory_revocations_changed = False
+
+    def memory(self, key: Key) -> Memory | None:
+        row = self._db.execute(
+            "SELECT body FROM memory_items WHERE principal=? AND memory_id=? AND body IS NOT NULL",
+            (key.principal, key.request_id),
+        ).fetchone()
+        return Memory(**json.loads(row[0])) if row else None
+
+    def memories(self, principal: str, offset: int, limit: int) -> list[Memory]:
+        return [
+            Memory(**json.loads(row[0]))
+            for row in self._db.execute(
+                """SELECT body FROM memory_items WHERE principal=? AND body IS NOT NULL
+                   ORDER BY rowid DESC LIMIT ? OFFSET ?""",
+                (principal, limit, offset),
+            )
+        ]
+
+    def has_memory_fact(self, principal: str, fact: str) -> bool:
+        return (
+            self._db.execute(
+                """SELECT 1 FROM memory_items WHERE principal=? AND body IS NOT NULL
+                   AND json_extract(body,'$.fact')=? LIMIT 1""",
+                (principal, fact),
+            ).fetchone()
+            is not None
+        )
+
+    def memory_capture_enabled(self, principal: str) -> bool:
+        row = self._db.execute(
+            "SELECT enabled FROM memory_capture_settings WHERE principal=?", (principal,)
+        ).fetchone()
+        return bool(row[0]) if row else True
+
+    def set_memory_capture_enabled(self, principal: str, enabled: bool, now: int) -> None:
+        self._db.execute(
+            """INSERT INTO memory_capture_settings VALUES(?,?,?)
+               ON CONFLICT(principal) DO UPDATE SET enabled=excluded.enabled,changed_at=excluded.changed_at""",
+            (principal, int(enabled), now),
+        )
+
+    def put_derived_memory(
+        self, principal: str, item: Memory, source_id: str, source_revision: int
+    ) -> None:
+        if (
+            source_revision != 1
+            or item.fact_source != source_id
+            or self.entry(Key(principal, source_id)) is None
+            or self._db.execute(
+                "SELECT 1 FROM memory_source_fences WHERE principal=? AND source_id=?",
+                (principal, source_id),
+            ).fetchone()
+        ):
+            raise ValueError("stale_revision")
+        self.put_memory(principal, item)
+
+    def put_memory(self, principal: str, item: Memory) -> None:
+        body = json.dumps(asdict(item), ensure_ascii=False)
+        if item.revision == 1:
+            if self._db.execute(
+                "SELECT 1 FROM memory_source_fences WHERE principal=? AND source_id=?",
+                (principal, item.fact_source),
+            ).fetchone():
+                raise ValueError("stale_revision")
+            self._db.execute(
+                "INSERT INTO memory_items VALUES (?,?,?,?,?)",
+                (principal, item.memory_id, 1, item.changed_at, body),
+            )
+            self._db.execute(
+                "INSERT INTO memory_dependencies VALUES (?,?,?,?,?,1)",
+                (principal, item.memory_id, item.revision, item.fact_source, 1),
+            )
+        else:
+            dependency = self._db.execute(
+                """SELECT revision,source_id,source_revision,active FROM memory_dependencies
+                   WHERE principal=? AND memory_id=?""",
+                (principal, item.memory_id),
+            ).fetchone()
+            if not dependency or dependency[0] != item.revision - 1 or not dependency[3]:
+                raise ValueError("stale_revision")
+            source = item.fact_source
+            if source != dependency[1]:
+                if self.entry(Key(principal, source)) is None:
+                    raise ValueError("stale_revision")
+                self._fence_source(principal, str(dependency[1]), item.changed_at)
+            self._revise(principal, item.memory_id, item.revision - 1, item.changed_at, body)
+            changed = self._db.execute(
+                """UPDATE memory_dependencies SET revision=?,source_id=?,source_revision=1,active=1
+                   WHERE principal=? AND memory_id=? AND revision=? AND active=1""",
+                (item.revision, source, principal, item.memory_id, item.revision - 1),
+            )
+            if changed.rowcount != 1:
+                raise ValueError("incomplete_dependency")
+            self._fence_revision(principal, item.memory_id, item.revision, False, item.changed_at)
+
+    def erase_memory(self, principal: str, item: Memory, now: int) -> None:
+        dependency = self._db.execute(
+            """SELECT revision,source_id,active FROM memory_dependencies
+               WHERE principal=? AND memory_id=?""",
+            (principal, item.memory_id),
+        ).fetchone()
+        if not dependency or dependency[0] != item.revision or not dependency[2]:
+            raise ValueError("stale_revision")
+        self._fence_source(principal, str(dependency[1]), now)
+        self._revise(principal, item.memory_id, item.revision, now, None)
+        changed = self._db.execute(
+            """UPDATE memory_dependencies SET revision=?,source_id=NULL,source_revision=NULL,active=0
+               WHERE principal=? AND memory_id=? AND revision=? AND active=1""",
+            (item.revision + 1, principal, item.memory_id, item.revision),
+        )
+        if changed.rowcount != 1:
+            raise ValueError("incomplete_dependency")
+        self._fence_revision(principal, item.memory_id, item.revision + 1, True, now)
+
+    def _fence_source(self, principal: str, source_id: str, at: int) -> None:
+        if not source_id:
+            raise ValueError("incomplete_dependency")
+        self._db.execute(
+            "INSERT INTO memory_source_fences VALUES (?,?,?) ON CONFLICT DO NOTHING",
+            (principal, source_id, at),
+        )
+        self.memory_revocations_changed = True
+
+    def _fence_revision(
+        self, principal: str, memory_id: str, revision: int, deleted: bool, at: int
+    ) -> None:
+        self._db.execute(
+            """INSERT INTO memory_revision_fences VALUES (?,?,?,?,?)
+               ON CONFLICT(principal,memory_id) DO UPDATE SET
+                 revision=MAX(memory_revision_fences.revision,excluded.revision),
+                 deleted=MAX(memory_revision_fences.deleted,excluded.deleted),
+                 changed_at=MAX(memory_revision_fences.changed_at,excluded.changed_at)""",
+            (principal, memory_id, revision, int(deleted), at),
+        )
+        self.memory_revocations_changed = True
+
+    def _revise(
+        self, principal: str, target: str, expected: int, now: int, body: str | None
+    ) -> None:
+        result = self._db.execute(
+            """UPDATE memory_items SET revision=revision+1,changed_at=?,body=?
+               WHERE principal=? AND memory_id=? AND revision=? AND body IS NOT NULL""",
+            (now, body, principal, target, expected),
+        )
+        if result.rowcount != 1:
+            raise ValueError("stale_revision")
 
     def is_revoked(self, session: Session) -> bool:
         return (

@@ -59,6 +59,11 @@ final class Model: ObservableObject {
     @Published var draft = Draft()
     @Published var page: Page = .talk
     @Published var dialogue: Reply?
+    @Published var memoryPage: Reply?
+    @Published var memoryQuestion: String?
+    @Published var memoryAnswer: LocalMemoryAnswer?
+    @Published var memoryOffset = 0
+    @Published var deleteReview: DeletionReview?
     @Published var composition = ""
     @Published var localOnly = false
     @Published var link: LinkTarget?
@@ -115,12 +120,25 @@ final class Model: ObservableObject {
                     "expired_window":"这个时间已经过期。",
                     "restore_isolated":"旧库已隔离，只能停止或取消。",
                     "once_used":"仅一次的提醒已交接，不能再次登记。",
-                    "stale_revision":"任务已有新版，请核对后再操作。",
+                    "stale_revision":"记录已变更或不存在，请刷新核对后再操作。",
+                    "invalid_memory":"请单独填写一条明确的本人陈述，如“我喜欢烘焙”，最多 160 字。",
+                    "review_required":"删除复核已失效，请重新核对条目。",
                     "no_active_alarm":"这项提醒已停止。",
                     "request_conflict":"同一请求内容不一致，请核对原记录。",
                     "invalid_title":"标题不能为空或含控制字符。"][code] ?? "操作未受理，请核对当前状态。"
         default: return "未收到可靠回执，请刷新核对。"
         }
+    }
+
+    func reloadMemories() {
+        memoryPage = nil
+        deleteReview = nil
+        refresh()
+    }
+
+    func clearMemoryAnswer() {
+        memoryQuestion = nil
+        memoryAnswer = nil
     }
 
     func refresh() {
@@ -129,21 +147,33 @@ final class Model: ObservableObject {
         let current = generation
         let request = Command(kind: "snapshot", offset: offset)
         let history = Command(kind: "dialogue", offset: usageOffset)
+        let memory = page == .memory && !hidden ? Command(kind: "memory_list", offset: memoryOffset) : nil
         Task {
             defer { reading = false }
             do {
-                let (snapshot, chat) = try await Task.detached {
-                    (try Client.exchange(request), try Client.exchange(history))
+                let (snapshot, chat, notes) = try await Task.detached {
+                    let snapshot = try Client.exchange(request)
+                    let chat = try Client.exchange(history)
+                    let notes = try? memory.map { try Client.exchange($0) }
+                    return (snapshot, chat, notes)
                 }.value
                 guard current == generation, request.offset == offset else { return }
                 view = snapshot
+                if page == .memory && !hidden && memory?.offset == memoryOffset && snapshot.isolated != true {
+                    memoryPage = notes
+                    if let review = deleteReview, notes?.memories?.contains(where: {
+                        $0.id == review.item.id && $0.revision == review.item.revision
+                    }) != true { deleteReview = nil }
+                } else {
+                    memoryPage = nil; deleteReview = nil
+                }
                 if snapshot.isolated == true {
                     dialogue = nil
                     link = nil
                 } else if history.offset == usageOffset { dialogue = chat }
             } catch {
                 if current == generation && view != nil {
-                    view = nil; dialogue = nil
+                    view = nil; dialogue = nil; memoryPage = nil; deleteReview = nil
                     failed = true
                     message = describe(error)
                 }
@@ -166,6 +196,7 @@ final class Model: ObservableObject {
             message = "仅本机处理已开启，本次没有提交模型请求。"
             return
         }
+        if case .send = operation { clearMemoryAnswer() }
         busy = true
         generation += 1
         message = ""
@@ -200,8 +231,32 @@ final class Model: ObservableObject {
                     if cmd.kind == "bind_model" { message = "已授权，尚未验证凭据。" }
                     if cmd.kind == "revoke_model" { message = "已停用模型。已发请求不能撤回，仍核对用量。" }
                     if cmd.kind == "say" { message = "输入已受理，操作结果以本机回执为准。" }
+                    if let answer = response?.memory_answer, cmd.kind == "say" {
+                        memoryQuestion = cmd.text
+                        memoryAnswer = answer
+                        message = "这次回忆只在本机处理，没有发给模型。"
+                    }
+                    if cmd.kind == "memory_review", let entry = response?.memory, let claim = response?.claim {
+                        message = ""
+                        if self.page == .memory && !hidden {
+                            deleteReview = DeletionReview(item: entry, id: claim)
+                        }
+                    }
+                    if response?.receipt?.kind == "memory_receipt" {
+                        memoryPage = nil; deleteReview = nil
+                        if cmd.kind == "say" { memoryOffset = 0 }
+                        message = cmd.kind == "memory_delete"
+                            ? "这条记忆的本机正文已删除。独立对话、委托和外部副本不在范围内。"
+                            : "本机记忆操作已受理 · 以「记忆」当前版本为准。"
+                    }
+                    if response?.receipt?.kind == "memory_capture_receipt" {
+                        memoryPage = nil
+                        message = response?.receipt?.enabled == true
+                            ? "自动经历摘要已开启。"
+                            : "自动经历摘要已关闭；既有记忆保留。"
+                    }
                 case .stop:
-                    view = nil; dialogue = nil
+                    view = nil; dialogue = nil; memoryPage = nil; deleteReview = nil
                     message = "已排空并停服。本次登录不自动重启。"
                 default:
                     if page == 0 { view = response }
