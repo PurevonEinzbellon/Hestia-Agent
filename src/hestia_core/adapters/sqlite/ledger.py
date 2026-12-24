@@ -17,6 +17,7 @@ from hestia_core.domain.control import (
     timestamp,
 )
 from hestia_core.domain.conversation import Attempt, Part, Turn, Usage
+from hestia_core.domain.handoff import Handoff
 from hestia_core.domain.memory import Memory
 from hestia_core.domain.reminder import Notice, Reminder, Schedule
 
@@ -326,6 +327,17 @@ class SqlLedger:
         fields = json.loads(row["body"])
         if fields["schedule"] is not None:
             fields["schedule"] = Schedule(**fields["schedule"])
+        revision = int(fields.get("revision", 1))
+        fields.setdefault("control_version", revision)
+        if "handoff" not in fields:
+            fields["handoff"] = Handoff(
+                task_revision=revision,
+                control_version=int(fields["control_version"]),
+            )
+        elif isinstance(fields["handoff"], dict):
+            fields["handoff"] = Handoff(**fields["handoff"])
+        else:
+            raise RuntimeError("incomplete_handoff")
         task = Reminder(**fields)
         if row["wake"] != task.wake:
             raise RuntimeError("incomplete_schedule")
@@ -338,12 +350,29 @@ class SqlLedger:
         ).fetchone()
         return self._read(row) if row else None
 
-    def soonest(self, principal: str) -> Reminder | None:
-        row = self._db.execute(
-            "SELECT * FROM reminders WHERE principal=? AND wake IS NOT NULL ORDER BY wake LIMIT 1",
-            (principal,),
-        ).fetchone()
+    def soonest(self, principal: str, *, mac_owned: bool = False) -> Reminder | None:
+        if mac_owned:
+            row = self._db.execute(
+                """SELECT * FROM reminders WHERE principal=? AND wake IS NOT NULL AND
+                   (json_type(body,'$.handoff') IS NULL OR
+                    json_extract(body,'$.handoff.phase')='mac_owned')
+                   ORDER BY wake LIMIT 1""",
+                (principal,),
+            ).fetchone()
+        else:
+            row = self._db.execute(
+                "SELECT * FROM reminders WHERE principal=? AND wake IS NOT NULL ORDER BY wake LIMIT 1",
+                (principal,),
+            ).fetchone()
         return self._read(row) if row else None
+
+    def has_unknown_notice(self, key: Key) -> bool:
+        return bool(
+            self._db.execute(
+                """SELECT 1 FROM notices WHERE principal=? AND target=? AND result='unknown' LIMIT 1""",
+                (key.principal, key.request_id),
+            ).fetchone()
+        )
 
     def tasks(self, principal: str, offset: int) -> list[Reminder]:
         return [

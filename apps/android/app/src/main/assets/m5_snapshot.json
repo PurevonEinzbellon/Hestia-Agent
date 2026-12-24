@@ -1,0 +1,23 @@
+{
+  "kind": "status_projection",
+  "client": "android",
+  "tasks": [
+    {
+      "target": "demo",
+      "title": "开发样例提醒",
+      "revision": 1,
+      "control_version": 1,
+      "handoff_owner": "none",
+      "handoff_pending": true,
+      "handoff": {
+        "phase": "yielded",
+        "generation": 1,
+        "device_id": "phone.install-1",
+        "task_revision": 1,
+        "control_version": 1,
+        "valid_until": 4102444800,
+        "registration_id": null
+      }
+    }
+  ]
+}

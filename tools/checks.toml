@@ -1,4 +1,4 @@
-stage = "M3"
+stage = "M5-development"
 required = ["portable", "macos", "android"]
 
 [suites]
@@ -16,3 +16,4 @@ check-m3a = "tests/m3a"
 check-m3b = "tests/m3b"
 check-m3c = "tests/m3c"
 check-m3d = "tests/m3d"
+check-m5 = "tests/m5"

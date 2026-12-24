@@ -13,7 +13,7 @@ COLUMNS = "编号,探针,环境与前提,证据类型,结论,复现入口,实测
 # This historical snapshot records the scope proved by M0.4 only.
 SCOPE = {
     "R01": ("M1", "本机 AppKit 实测", "已证实"),
-    "R02": ("M5", "本机前提检查与 JVM 对照", "受阻"),
+    "R02": ("M5", "Android 真机安装与启动检查", "受阻"),
     "R03": ("M6", "本机前提检查与合成回放", "受阻"),
     "R04": ("M2", "模拟接收端实测", "已证实"),
 }
@@ -37,6 +37,7 @@ def validate(rows: list[dict[str, str]]) -> None:
         assert row["复现入口"] in {
             "make check-risks",
             "make check-android",
+            "make build-android",
             "make probe-macos-window",
         }
 

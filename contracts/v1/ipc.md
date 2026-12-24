@@ -67,3 +67,9 @@ M3D 的 `006_memory_dependencies.sql` 由 Core 内部迁移，不改变 IPC 命�
 - 更正／删除在一个 Core 写事务中更新主记录、当前依赖和无正文栅栏；旧来源迟到提交返回 stale revision。删除后的 tombstone 不会因重放或恢复旧 SQLite 而自动复活。
 - Core 在 SQLite 事务提交前，将无正文 fence 原子持久化在 guard 目录的 `restore.head.memory.json`，然后发布常规 head。重启发现清单领先时，先合并栅栏并隐藏旧正文；manifest 丢失、损坏或 schema 未知则进入 Core 恢复隔离，不以当前数据库自行重建已存在 v6 的见证。
 - 恢复边界：本地 guard 见证不能检测业务库、profile head、guard head 与 manifest 被同时同步恢复到同一旧快照。不会据此声称防御系统级全盘回滚、用户导出或外部副本。
+
+## M5 开发中：提醒快照的只读交接状态
+
+Core 的 M5 首个切片在既有 `snapshot.tasks[]` 项上附加 `control_version`、`handoff`、`handoff_owner` 与 `handoff_pending`。`handoff` 含 `phase`（`mac_owned` / `yielded` / `phone_active` / `phone_verified`）、`generation`、`device_id`、`task_revision`、`control_version`、`valid_until` 与 `registration_id`；按阶段未使用的值为 null。`handoff_owner` 为 `mac`、`phone` 或 `none`；`handoff_pending=true` 表示让权待接管、手机登记待核，或手机证据已因版本变化而失效。
+
+这些字段是只读状态，不新增 M1 命令，也不代表手机已配对或系统已登记。`device_id` 与 `registration_id` 是标识，不是凭据；`yield_to_phone` 尚未接入 IPC。M1 客户端可忽略附加字段；Core 对缺少该字段的旧提醒仍按 Mac 所有解释。完整边界见 [M5 开发记录](../../docs/engineering/M5-同网与离线提醒.md)。

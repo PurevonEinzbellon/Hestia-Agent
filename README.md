@@ -1,6 +1,6 @@
 # Hestia Agent
 
-**M3 · 0.9.0 · Mac 本机合成测试版**　[M3D 依赖与联合恢复](docs/engineering/M3D-依赖版本与联合恢复.md) · [M3C 自动经历摘要](docs/engineering/M3C-自动经历摘要.md) · [M3B 本机检索](docs/engineering/M3B-跨日记忆检索.md) · [M3A 显式治理](docs/engineering/M3A-显式记忆与治理.md) · [设计进度](docs/项目设计文档.md#m3) · [M2.1 隐私基线](docs/engineering/M2-主对话与自然委托.md#privacy)
+**M3 · 0.9.0 · Mac 本机合成测试版**　[M5 开发记录](docs/engineering/M5-同网与离线提醒.md) · [M3D 依赖与联合恢复](docs/engineering/M3D-依赖版本与联合恢复.md) · [M3C 自动经历摘要](docs/engineering/M3C-自动经历摘要.md) · [M3B 本机检索](docs/engineering/M3B-跨日记忆检索.md) · [M3A 显式治理](docs/engineering/M3A-显式记忆与治理.md) · [设计进度](docs/项目设计文档.md#m3) · [M2.1 隐私基线](docs/engineering/M2-主对话与自然委托.md#privacy)
 
 菜单栏与主窗口共用一条对话。支持中文备忘、定时与截止提醒、显式记忆管理和本机回忆；普通模型对话仍需单独授权。仅用合成资料，非日用版本。模型默认关闭，不需要安装 Hermes。M1 通知和登录项实测不等于新标识已获系统授权。
 
@@ -33,6 +33,7 @@ M3 包含显式记忆、本机被动回忆、窄模板自动经历摘要和依�
 - `make check-m3b`：离线[本机回忆、改述、当前版本、用途隔离与无答案对照](tests/m3b/test_retrieval.py)。合成结果不是 B3 总体验收。
 - `make check-m3c`：离线验证[自动摘要正反例、开关与来源约束](tests/m3c/test_auto_summary.py)及[10 条合成改述](tests/m3c/test_b3_experience_replay.py)。
 - `make check-m3d`：离线验证[来源依赖、修订／删除栅栏、SQLite v6 迁移和旧快照恢复](tests/m3d/test_dependency_restore.py)。
+- `make check-m5`：离线验证[M5 A02 首个 Core 交接切片](tests/m5/test_m5_handoff.py)。它不构建 APK、不连手机，也不代表 B5 通过。
 - `make check-m2`：离线 [B2 与 X3](tests/m2/test_b2.py)、[授权和迟到回执](tests/m2/test_authority.py)、[外发与回执边界](tests/m2/test_closeout.py)、[隐私与引用范围](tests/m2/test_privacy.py)、[升级恢复](tests/m2/test_restart.py)。真实模型测试单独运行，见 [M2 记录](docs/engineering/M2-主对话与自然委托.md)。
 - `make check-m1`：独立跑 [B1 本地对照](tests/m1/test_book.py)、[崩溃与恢复](tests/m1/test_recovery.py)和[IPC](tests/m1/test_endpoint.py)，不申请系统权限。
 - `make check-macos`：除原样包和投影外，构建独立 check 标识的 M3 应用，在临时配置验证 Swift → 冻结 Core 的显式记忆、本机回忆、自动摘要、删除重启，并检查配置目录外的恢复 head 与 v6 记忆清单，不使用系统通知。普通双击版不包含测试驱动。
@@ -82,6 +83,8 @@ make check-all
 
 - `make check-macos`：要求本项目 `.tools/python` 下的解释器、Swift 6、macOS SDK 和系统签名工具。打包组独立准备到 `.venv-bundle`，检查时从缓存离线建一次性构建环境，运行 X1、[组装和对照](scripts/macos.py)及 Swift 投影检查。成功时打印 `build/Hestia 0.9.0 sample …/Hestia.app` 相对路径。仅为本机临时签名的命令行样包，执行其中的 `Contents/MacOS/Hestia` 可查看合成状态；不注册登录项。
 - `make check-android`：按[工具摘要](tools/kotlin.toml)校验 Kotlin 2.3.21 编译器与 kotlinx.serialization 1.10.0，编译并运行 Kotlin/JVM 消费方。Apple Silicon 用项目内 Temurin 17；Linux 用已有 JDK 17（优先 `JAVA_HOME_17_X64`、`JAVA_HOME`）。准备需要 curl 和归档工具，不修改全局 JDK。未构建 APK，不涉及 Android SDK 或真机。
+- `make check-android-app`：在 `apps/android` 工程运行 Android JVM 单元测试；`make build-android` 先跑该测试再构建 `apps/android/app/build/outputs/apk/debug/app-debug.apk`。这两个命令需要 JDK 17、Android SDK 36 和 Gradle Wrapper 8.13，不修改全局工具链。
+- `make install-android`：安装 debug APK 到已授权设备；`make smoke-android`：安装后启动 `hestia.android/.MainActivity` 并核对 resumed 状态。设备端的 USB 安装确认、系统通知权限和锁屏操作仍需人工确认，失败不得写成真机通过。
 - `make check` 仍只执行通用离线检查；`make check-all` 执行通用检查和上述两端对照。样包、工具及缓存不入库。
 
 ## 运行 M0 隔离示例

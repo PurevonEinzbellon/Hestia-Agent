@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Protocol
 from uuid import uuid4
 
@@ -99,6 +99,8 @@ class Book:
                 tasks.append(
                     {
                         **asdict(task),
+                        "handoff_owner": task.handoff.owner,
+                        "handoff_pending": task.handoff_pending,
                         "wake": task.wake,
                         "elapsed": bool(task.schedule and (task.expired or now >= task.end)),
                         "notices": [asdict(n) for n in ledger.notices(key)],
@@ -108,6 +110,63 @@ class Book:
 
         return await self.store.transaction(read)
 
+    async def yield_to_phone(
+        self, session: Session, target: str, device_id: str, revision: int
+    ) -> Message:
+        """Persist phase 1 before a trusted transport sends any activation.
+
+        This application method is not part of the current local IPC contract.
+        A future adapter must bind the device identifier to an authenticated paired
+        session; this method deliberately does not treat the identifier as proof.
+        """
+
+        def yield_task(ledger: Ledger) -> Message:
+            self.verify(ledger, session, control=True)
+            key = Key(self.principal, target)
+            task = ledger.reminder(key)
+            if not task:
+                raise ValueError("not_found")
+            schedule = task.schedule
+            if task.revision != revision:
+                raise ValueError("stale_revision")
+            if (
+                task.status != "active"
+                or task.stopped
+                or task.paused
+                or task.expired
+                or schedule is None
+                or task.wake is None
+                or schedule.end <= self.clock.now().timestamp()
+            ):
+                raise ValueError("not_handoffable")
+            if (
+                task.handoff.phase == "yielded"
+                and task.handoff.device_id == device_id
+                and task.handoff.task_revision == task.revision
+                and task.handoff.control_version == task.control_version
+            ):
+                assignment = task.handoff
+            else:
+                assignment = task.handoff.yield_to(
+                    device_id,
+                    task_revision=task.revision,
+                    control_version=task.control_version,
+                    valid_until=int(schedule.end),
+                    now=int(self.clock.now().timestamp()),
+                    has_unknown_effect=ledger.has_unknown_notice(key),
+                )
+            updated = replace(task, handoff=assignment)
+            ledger.put(self.principal, updated)
+            return {
+                "kind": "handoff_yielded",
+                "target": target,
+                "revision": updated.revision,
+                "control_version": updated.control_version,
+                "handoff": asdict(assignment),
+            }
+
+        return await self.store.transaction(yield_task)
+
     async def tick(self) -> float:
         """Select just one current stage under the writer. Stale wakes have no authority."""
 
@@ -116,7 +175,7 @@ class Book:
         def claim(ledger: Ledger) -> Claim:
             if self.closing or self.store.quarantined or ledger.held():
                 return 30, None, 0
-            task = ledger.soonest(self.principal)
+            task = ledger.soonest(self.principal, mac_owned=True)
             if not task or task.wake is None:
                 return 30, None, 0
             now = self.clock.now().timestamp()

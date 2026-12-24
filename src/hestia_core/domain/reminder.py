@@ -1,9 +1,10 @@
 """A local promise. Times are absolute UTC seconds; the input anchor never moves."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from hestia_core.domain.control import Command
+from hestia_core.domain.handoff import Handoff
 
 STAGES = ("first", "margin", "last")
 
@@ -71,6 +72,7 @@ class Reminder:
     schedule: Schedule | None
     once: bool
     revision: int = 1
+    control_version: int = 1
     status: str = "active"
     read: bool = False
     acknowledged: bool = False
@@ -80,6 +82,17 @@ class Reminder:
     snooze_id: str | None = None
     expired: bool = False
     paused: bool = False
+    handoff: Handoff = field(default_factory=Handoff)
+
+    @property
+    def handoff_pending(self) -> bool:
+        return self.handoff.pending or (
+            self.handoff.owner == "phone"
+            and (
+                self.handoff.task_revision != self.revision
+                or self.handoff.control_version != self.control_version
+            )
+        )
 
     def candidates(self) -> list[tuple[int, int]]:
         window = self.schedule
@@ -127,7 +140,14 @@ class Reminder:
             raise ValueError("stale_revision")
         if self.status != "active":
             raise ValueError("closed_task")
-        updated = replace(self, revision=self.revision + 1)
+        next_revision = self.revision + 1
+        next_control_version = self.control_version + 1
+        updated = replace(
+            self,
+            revision=next_revision,
+            control_version=next_control_version,
+            handoff=self.handoff.with_mac_versions(next_revision, next_control_version),
+        )
         match kind:
             case "cancel_request":
                 return replace(updated, status="cancelled")

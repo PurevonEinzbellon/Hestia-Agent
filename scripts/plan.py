@@ -43,7 +43,7 @@ def check_base(base: str) -> None:
 
 def main() -> None:
     plan = tomllib.loads((ROOT / "tools/checks.toml").read_text())
-    if plan["stage"] != "M3" or plan["required"] != ["portable", "macos", "android"]:
+    if plan["stage"] != "M5-development" or plan["required"] != ["portable", "macos", "android"]:
         raise SystemExit("检查计划与当前阶段不符")
     if plan["suites"] != {
         "check-core": "tests/unit",
@@ -60,6 +60,7 @@ def main() -> None:
         "check-m3b": "tests/m3b",
         "check-m3c": "tests/m3c",
         "check-m3d": "tests/m3d",
+        "check-m5": "tests/m5",
     }:
         raise SystemExit("公共检查集不完整")
     for suite in plan["suites"].values():
@@ -80,6 +81,7 @@ def main() -> None:
         "src/hestia_core/resources/migrations/004_restore_guard.sql",
         "src/hestia_core/resources/migrations/005_memory.sql",
         "src/hestia_core/resources/migrations/006_memory_dependencies.sql",
+        "src/hestia_core/domain/handoff.py",
         "apps/macos/Hestia/Memory.swift",
         "contracts/v1/reminder.schema.json",
         "apps/macos/Hestia/Main.swift",
@@ -103,7 +105,7 @@ def main() -> None:
     if base := os.getenv("PR_BASE_SHA"):
         check_base(base)
     print(
-        "M3: explicit and automatic local memory + recall + dependency/restore fences + B2 + B1 + G01–G14 · portable / macos / android · 不启动实机探针"
+        "M5 development: persistent handoff state + M0–M3 regression · portable / macos / android · 不启动实机探针"
     )
 
 

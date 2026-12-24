@@ -6,7 +6,7 @@
 
 ## 同一套检查，本地先跑，GitHub 复跑
 
-**下表是完整目标，不是已通过列表。** M0.1 已提供 `make install-tools`、`doctor`、`bootstrap`、`check`、`check-docs`、`check-core`、`check-contracts`、`check-all` 与 `format`。M0.2 加入 `make run-core`、`check-integration`、`check-replay`。M0.3 增加 `check-boundaries`、`bootstrap-macos`、`bootstrap-android` 与两端检查。M0.4 增加 `check-risks` 和独立手动目标 `probe-macos-window`。M0.5 加入 `check-handoff`、独立复核入口和故障演示。[当前计划](../../tools/checks.toml)覆盖 G01–G14，portable 不代跑平台检查。未接入的目标没有成功占位。见[运行说明](../../README.md)。
+**下表是完整目标，不是已通过列表。** M0.1 已提供 `make install-tools`、`doctor`、`bootstrap`、`check`、`check-docs`、`check-core`、`check-contracts`、`check-all` 与 `format`。M0.2 加入 `make run-core`、`check-integration`、`check-replay`。M0.3 增加 `check-boundaries`、`bootstrap-macos`、`bootstrap-android` 与两端检查。M0.4 增加 `check-risks` 和独立手动目标 `probe-macos-window`。M0.5 加入 `check-handoff`、独立复核入口和故障演示。M5 开发另设 `check-m5`，只核对持久交接状态机与 Core 让权，不代替 Android、网络或真机检查。[当前计划](../../tools/checks.toml)覆盖 G01–G14，portable 不代跑平台检查。未接入的目标没有成功占位。见[运行说明](../../README.md)。
 
 | 目标 | 作用 | 失败语义 |
 |---|---|---|
@@ -21,6 +21,7 @@
 | `make probe-macos-window` | 仅手动，图形会话中执行 AppKit 关窗和计时正反对照 | 不纳入 check、check-all 或 Actions；窗口未关闭、计时顺序或交接次数错误均失败 |
 | `make check-macos` | Mac 包、Swift 消费方、内置辅助程序、签名结构与隔离启动 | 适用的构建缺失要失败；无完整 Xcode 时可单报命令行探针，不判产品包通过 |
 | `make check-android` | M0.3 只编译 Kotlin/JVM 消费方、核对投影；有 Android 工程后再加入 Wrapper、lint 和调试构建 | 不能把 Gradle 下载成功当作构建通过 |
+| `make check-m5` | Core 交出提醒后停止 Mac 执行、未知回执阻断移交、A02 代次与版本状态机 | 不构建 APK，不证明配对、系统登记或通知展示 |
 | `make check-all` | 运行本提交声明的全部常规目标，提前列出需要的工具链 | 有适用项却缺环境则报告未完成；不要求每位开发者在本机模拟 GitHub 平台 |
 | `make run-core` | 以隔离开发目录启动独立 Core，默认禁用真实接收端 | 不随测试套件启动常驻服务，不注册登录项 |
 | `make format` | 显式整理源码，非检查入口 | CI 只检查，不修改 PR 或自动提交 |
@@ -82,7 +83,7 @@ flowchart TB
 | plan | 所有触发 | 校验清单、目标、基线阶段。PR 同时看目标分支和本次变更，删除已启用的测试或收紧检查范围需显式复核，不允许“删目录即跳过” |
 | portable | 从第一个工程变更开始 | Ubuntu：按锁准备，执行 `make check`。失败不得被平台作业成功覆盖 |
 | macos | M0 打包目标首次纳入后必跑，最晚 B0；之后持续 | macOS arm64：运行同一受理回放、Swift 消费样例及 `make check-macos`。命令行临时签名验结构，不在 PR 使用发布身份 |
-| android | Kotlin 消费模块首次纳入后必跑；尚未创建时明示不适用，最晚 M5 前必须启用 | JDK 17，校验编译器与依赖摘要，执行 `make check-android`；当前仅验证 Kotlin/JVM 消费模块，未验 Android 构建 |
+| android | Kotlin 消费模块首次纳入后必跑；Android 工程进入 M5 后继续单独检查 | JDK 17，执行 `make check-android` 验证 Kotlin/JVM 投影；`make check-android-app` 验证 Android JVM 单元测试，`make build-android` 才构建 debug APK；均不等于真机通知或 B5 |
 | gate | 汇总使用 `needs` 和 `always()` | 按计划对照所有作业结果；计划失败、适用作业缺失、失败、取消、意外跳过均不得放行。无条件成功的汇总无效。整个工作流没运行也没有通过证明 |
 
 **开工时序**：0.1 先落公共检查和失败用例，再加入各目标；0.5 验收时要有真实 GitHub 记录，至少覆盖同一次提交的 portable、已适用的 macos 及汇总。尚无可运行的 Kotlin 工程时明确标“只验投影，未验 Android 编译”。没有 GitHub 执行证据可继续独立开发，不能将 V160 和 B0 记为完整通过。对保护分支建议仅要求稳定名称的汇总检查，待实际仓库设置落实后才声称强制执行。

@@ -14,9 +14,15 @@ __pycache__/
 htmlcov/
 coverage.xml
 junit*.xml
-/build/
-/dist/
+**/build/
+**/dist/
+**/.kotlin/
+**/.externalNativeBuild/
+**/.cxx/
 .DS_Store
+*.tmp
+*.temp
+*~
 
 # Private configuration, data and signing material
 .env

@@ -182,7 +182,7 @@ def check(target: str, uv: Path) -> None:
             paths.append(SUITES["check-integration"])
         if target == "probe-ci-fault":
             paths = ["tests/probes/guard_fault.py"]
-        print("M3 portable:", *paths, flush=True)
+        print("portable:", *paths, flush=True)
         execute(
             "pytest",
             "-p",
@@ -246,11 +246,15 @@ def main(target: str) -> int:
         "check-android",
         "build-macos",
         "build-verification",
+        "check-android-app",
+        "build-android",
+        "install-android",
+        "smoke-android",
     ):
         return 2
     if target == "check-all":
         print(
-            f"M3: portable (uv {UV_VERSION}, CPython {PATCH}); macos (arm64, Swift 6, bundle); android (JDK 17, Kotlin/JVM)",
+            f"M5 development: portable (uv {UV_VERSION}, CPython {PATCH}); macos (arm64, Swift 6, bundle); android (JDK 17, Kotlin/JVM)",
             flush=True,
         )
     try:
@@ -281,6 +285,19 @@ def main(target: str) -> int:
                     uv,
                     "app" if target == "build-macos" else "verify",
                 )
+            elif target in (
+                "check-android-app",
+                "build-android",
+                "install-android",
+                "smoke-android",
+            ):
+                action = {
+                    "check-android-app": "test",
+                    "build-android": "build",
+                    "install-android": "install",
+                    "smoke-android": "smoke",
+                }[target]
+                run(PYTHON, "-IB", "scripts/android.py", action)
             elif target in ("check-macos", "check-android"):
                 if target == "check-macos":
                     check("check-replay", uv)
