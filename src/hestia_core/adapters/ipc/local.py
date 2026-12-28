@@ -104,11 +104,13 @@ class LocalEndpoint:
                     "not_found",
                     "expired_window",
                     "once_used",
+                    "no_remaining_stage",
                     "closed_task",
                     "restore_isolated",
                     "no_active_alarm",
                     "invalid_title",
                     "invalid_memory",
+                    "duplicate_memory",
                     "review_required",
                     "invalid_transition",
                 }:

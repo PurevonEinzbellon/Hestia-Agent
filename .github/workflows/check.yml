@@ -76,6 +76,10 @@ jobs:
       - run: make bootstrap-android
       - name: Kotlin/JVM projection only (no APK)
         run: make check-android
+      - name: Prepare Android SDK for App unit tests
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"'
+      - name: Android App JVM tests (no install or device)
+        run: make check-android-app
 
   gate:
     if: ${{ always() }}

@@ -277,3 +277,72 @@ async def test_newly_restricted_original_invalidates_unchanged_prompt(
         assert state["turns"][0]["reason"] == "context" and "迟到的正文" not in str(state)
         assert state["usage"][0]["usage"]["prompt"] == (0 if before else 7)
         assert len(model.prompts) == (1 if before else 2)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "我把伞忘了",
+        "我昨天把文件忘了",
+        "我把这件事忘记了",
+        "我又把伞忘掉了",
+        "昨天我忘记这件事了",
+        "很久以前我就遗忘了他的名字",
+        "你忘掉那件事了吗？",
+        "出门太急，把文件忘了",
+        "把伞忘了",
+        "忘记带伞了",
+        "遗忘是正常现象",
+        "忘掉了那件事",
+        "我不希望你忘掉这个",
+        "不小心，把雨伞忘掉了",
+        "别提了…今天糟透了",
+        "别提了呀",
+        "别提了？",
+        "别提了，今天真累",
+        "我今天累得不想再提了",
+        "今天有点累",
+    ],
+)
+async def test_ordinary_lapse_does_not_seal_unrelated_conversations(
+    tmp_path: Path, line: str
+) -> None:
+    model = Fake()
+    async with opened(tmp_path, model) as chat:
+        for ident, text in [("a", "想学烘焙"), ("b", "聊聊风筝"), ("aside", line)]:
+            await chat.submit(USER, say(chat, ident, text))
+            await idle(chat)
+        for parent, question in [("a", "想学烘焙"), ("b", "聊聊风筝")]:
+            await chat.submit(USER, say(chat, "resume-" + parent, "接着说", parent=parent))
+            await idle(chat)
+            assert model.prompts[-1].history == ((question, "合成答复"),)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "请你把之前的对话忘了",
+        "把这件事忘了吧",
+        "请你把之前的事情忘掉",
+        "希望你忘掉我的旧对话",
+        "请遗忘之前那段话",
+        "请忘记蛋糕的事",
+        "忘掉我做蛋糕这件事",
+        "把那段对话忘掉",
+        "我希望你忘掉这些",
+        "请把蛋糕忘掉",
+        "别再提起刚才的对话",
+        "我把伞忘了；忘掉旧对话",
+        "刚才那段话，请你忘记吧",
+        "我忘记这件事了。请忘掉上次的对话",
+    ],
+)
+async def test_explicit_withdrawal_still_seals_old_conversation(tmp_path: Path, line: str) -> None:
+    model = Fake()
+    async with opened(tmp_path, model) as chat:
+        await chat.submit(USER, say(chat, "root", "想学烘焙"))
+        await idle(chat)
+        await chat.submit(USER, say(chat, "stop", line))
+        await idle(chat)
+        assert len(model.prompts) == 1
+        assert not (await view(chat))["turns"][-1]["binding"]

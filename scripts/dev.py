@@ -64,7 +64,10 @@ def prepare(target: str) -> Path:
         print(
             f"项目根：{ROOT}\n必需：uv {UV_VERSION}、CPython {PATCH}、.venv（开发组）", flush=True
         )
-        print("macos: arm64、Swift 6、bundle 组；android: JDK 17、Kotlin/JVM 探针。", flush=True)
+        print(
+            "macos: arm64、Swift 6、bundle 组；android: JDK 17、Kotlin/JVM 投影、SDK 36 和 Gradle 8.13 App 单测。",
+            flush=True,
+        )
         print(
             f"Swift: {shutil.which('swiftc') or 'missing'} · bundle: {(ROOT / '.venv-bundle/bin/pyinstaller').exists()} · Kotlin 缓存: {(TOOLS / 'kotlin').is_dir()}",
             flush=True,
@@ -254,7 +257,7 @@ def main(target: str) -> int:
         return 2
     if target == "check-all":
         print(
-            f"M5 development: portable (uv {UV_VERSION}, CPython {PATCH}); macos (arm64, Swift 6, bundle); android (JDK 17, Kotlin/JVM)",
+            f"M5 development: portable (uv {UV_VERSION}, CPython {PATCH}); macos (arm64, Swift 6, bundle); android (JDK 17, Kotlin/JVM projection, SDK 36, Gradle 8.13 App tests)",
             flush=True,
         )
     try:
@@ -307,6 +310,7 @@ def main(target: str) -> int:
                 if target == "check-all":
                     for name in PLATFORMS:
                         platform_check(name, uv)
+                    run(PYTHON, "-IB", "scripts/android.py", "test-offline")
         except subprocess.CalledProcessError:
             return 1
     return 0

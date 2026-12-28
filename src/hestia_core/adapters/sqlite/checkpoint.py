@@ -236,40 +236,9 @@ class Heads:
                          changed_at=MAX(memory_revision_fences.changed_at,excluded.changed_at)""",
                     (principal, memory_id, revision, int(deleted), changed_at),
                 )
+            ledger = SqlLedger(db)
             for principal, source_id, blocked_at in sources:
-                db.execute(
-                    "INSERT INTO memory_source_fences VALUES (?,?,?) ON CONFLICT DO NOTHING",
-                    (principal, source_id, blocked_at),
-                )
-                dependents = db.execute(
-                    """SELECT m.memory_id,m.revision,m.changed_at,m.body
-                       FROM memory_items m JOIN memory_dependencies d
-                         ON d.principal=m.principal AND d.memory_id=m.memory_id
-                       WHERE m.principal=? AND d.source_id=? AND d.active=1""",
-                    (principal, source_id),
-                ).fetchall()
-                for memory_id, current_revision, current_at, body in dependents:
-                    next_revision = current_revision + int(body is not None)
-                    if next_revision > 2147483647:
-                        raise RuntimeError("incomplete_memory")
-                    next_at = max(current_at, blocked_at)
-                    db.execute(
-                        "UPDATE memory_items SET revision=?,changed_at=?,body=NULL WHERE principal=? AND memory_id=?",
-                        (next_revision, next_at, principal, memory_id),
-                    )
-                    db.execute(
-                        """UPDATE memory_dependencies SET revision=?,source_id=NULL,
-                           source_revision=NULL,active=0 WHERE principal=? AND memory_id=?""",
-                        (next_revision, principal, memory_id),
-                    )
-                    db.execute(
-                        """INSERT INTO memory_revision_fences VALUES (?,?,?,?,?)
-                           ON CONFLICT(principal,memory_id) DO UPDATE SET
-                             revision=MAX(memory_revision_fences.revision,excluded.revision),
-                             deleted=1,
-                             changed_at=MAX(memory_revision_fences.changed_at,excluded.changed_at)""",
-                        (principal, memory_id, next_revision, 1, next_at),
-                    )
+                ledger.apply_source_fence(principal, source_id, blocked_at)
             db.execute("COMMIT")
         except BaseException:
             if db.in_transaction:
@@ -318,6 +287,10 @@ def migrate(db: sqlite3.Connection, path: Path, script_name: str, *, backup: boo
                 with closing(sqlite3.connect(":memory:", autocommit=True)) as staging:
                     db.backup(staging)
                     staging.execute("DELETE FROM turns")
+                    if script_name == "006_memory_dependencies.sql":
+                        # Do not make a second permanent copy of the memory archive.
+                        # Keep only original tombstones, never manufacture deletions.
+                        staging.execute("DELETE FROM memory_items WHERE body IS NOT NULL")
                     staging.execute("VACUUM")
                     staging.backup(snap)
             else:
@@ -337,10 +310,15 @@ def check(db: sqlite3.Connection) -> None:
     # Verify both outbox materialization and the rank that prevents a second dispatch.
     for row in db.execute("SELECT * FROM reminders"):
         task = SqlLedger._read(row)
-        if (task.rank >= 0) != bool(
-            db.execute(
-                "SELECT 1 FROM notices WHERE principal=? AND target=? LIMIT 1",
-                (row["principal"], task.target),
-            ).fetchone()
+        earliest, latest = db.execute(
+            "SELECT min(revision),max(revision) FROM notices WHERE principal=? AND target=?",
+            (row["principal"], task.target),
+        ).fetchone()
+        if (
+            type(task.cycle_revision) is not int
+            or not 1 <= task.cycle_revision <= task.revision
+            or (task.cycle_revision > 1 and (earliest is None or earliest >= task.cycle_revision))
+            or (latest is not None and latest > task.revision)
+            or (task.rank >= 0) != (latest is not None and latest >= task.cycle_revision)
         ):
             raise RuntimeError("incomplete_notices")

@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from hestia_core.application.core import RequestConflict
 from hestia_core.application.dialogue import route
@@ -28,7 +29,7 @@ from hestia_core.domain.conversation import (
 )
 from hestia_core.domain.language import review_draft
 from hestia_core.domain.memory_recall import MemoryAnswer, is_memory_question, recall
-from hestia_core.domain.speech import claims_effect, restriction
+from hestia_core.domain.speech import claims_effect, restriction, validate_speech
 
 type Gate = Callable[[Callable[[], None]], Awaitable[bool]]
 
@@ -198,12 +199,16 @@ class Conversation:
                 if len(page) < 100:
                     break
                 offset += len(page)
-            return recall(text, memories)
+            return recall(
+                text, memories, asked=cmd.occurred_at.astimezone(ZoneInfo(str(data["zone"])))
+            )
 
         def accept(ledger: Ledger) -> tuple[Message, Job | None, MemoryAnswer | None]:
             self.book.verify(ledger, session, control=True)
             if self.closed or self.book.store.quarantined:
                 raise ValueError("restore_isolated")
+            if kind == "say":
+                validate_speech(str(data["text"]))
             if existing := ledger.entry(key):
                 if digest != existing.digest:
                     raise RequestConflict(key)

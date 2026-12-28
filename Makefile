@@ -11,3 +11,13 @@ $(targets):
 .PHONY: verify-baseline
 verify-baseline:
 	@python3 -IB scripts/verify_baseline.py
+
+.PHONY: pair-m5b
+pair-m5b: build/m5b/Pairing.app/Contents/MacOS/HestiaPairing
+	@.venv/bin/python -IB -m hestia_core.lan_main $(M5_INTERFACE)
+
+build/m5b/Pairing.app/Contents/MacOS/HestiaPairing: apps/macos/Pairing/main.swift apps/macos/Pairing/Info.plist
+	@mkdir -p build/m5b/Pairing.app/Contents/MacOS
+	@swiftc -swift-version 6 -target arm64-apple-macos15.0 apps/macos/Pairing/main.swift -o $@
+	@cp apps/macos/Pairing/Info.plist build/m5b/Pairing.app/Contents/Info.plist
+	@codesign --force --sign - --options runtime build/m5b/Pairing.app

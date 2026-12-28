@@ -75,6 +75,9 @@ class Book:
                 raise ValueError("not_found")
             task = task.edit(action, now)
             receipt.update(action=kind, target=cmd.target, revision=task.revision)
+            if kind == "reschedule":
+                plan = task.plan(held=ledger.held())
+                receipt.update(plan=plan, wake=task.wake if plan == "scheduled" else None)
         if task:
             ledger.put(self.principal, task)
         ledger.save_receipts(key, (receipt,))
@@ -93,6 +96,7 @@ class Book:
         def read(ledger: Ledger) -> Message:
             self.verify(ledger, session, control=False)
             tasks = []
+            held = ledger.held()
             now = int(self.clock.now().timestamp())
             for task in ledger.tasks(self.principal, offset):
                 key = Key(self.principal, task.target)
@@ -101,12 +105,16 @@ class Book:
                         **asdict(task),
                         "handoff_owner": task.handoff.owner,
                         "handoff_pending": task.handoff_pending,
+                        "handoff_warning": task.handoff.warning(
+                            task.revision, task.control_version, now
+                        ),
+                        "plan": task.plan(held=held) if task.schedule else None,
                         "wake": task.wake,
                         "elapsed": bool(task.schedule and (task.expired or now >= task.end)),
                         "notices": [asdict(n) for n in ledger.notices(key)],
                     }
                 )
-            return {"tasks": tasks, "held": ledger.held(), "isolated": self.store.quarantined}
+            return {"tasks": tasks, "held": held, "isolated": self.store.quarantined}
 
         return await self.store.transaction(read)
 
@@ -122,21 +130,28 @@ class Book:
 
         def yield_task(ledger: Ledger) -> Message:
             self.verify(ledger, session, control=True)
+            if self.store.quarantined:
+                raise ValueError("restore_isolated")
             key = Key(self.principal, target)
             task = ledger.reminder(key)
             if not task:
                 raise ValueError("not_found")
             schedule = task.schedule
-            if task.revision != revision:
+            if type(revision) is not int or task.revision != revision:
                 raise ValueError("stale_revision")
+            now = int(self.clock.now().timestamp())
+            wake = task.wake
             if (
                 task.status != "active"
+                or ledger.held()
+                or ledger.blocks(key)
                 or task.stopped
                 or task.paused
                 or task.expired
                 or schedule is None
-                or task.wake is None
-                or schedule.end <= self.clock.now().timestamp()
+                or wake is None
+                or wake >= task.end
+                or task.end <= now
             ):
                 raise ValueError("not_handoffable")
             if (
@@ -146,13 +161,16 @@ class Book:
                 and task.handoff.control_version == task.control_version
             ):
                 assignment = task.handoff
+                if assignment.activate_by is None or now >= assignment.activate_by:
+                    raise ValueError("activation_too_late")
             else:
                 assignment = task.handoff.yield_to(
                     device_id,
                     task_revision=task.revision,
                     control_version=task.control_version,
-                    valid_until=int(schedule.end),
-                    now=int(self.clock.now().timestamp()),
+                    valid_until=task.end,
+                    next_wake=wake,
+                    now=now,
                     has_unknown_effect=ledger.has_unknown_notice(key),
                 )
             updated = replace(task, handoff=assignment)
@@ -167,7 +185,7 @@ class Book:
 
         return await self.store.transaction(yield_task)
 
-    async def tick(self) -> float:
+    async def tick(self, *, ready: Callable[[], bool] | None = None) -> float:
         """Select just one current stage under the writer. Stale wakes have no authority."""
 
         type Claim = tuple[float, Notice | None, int]
@@ -181,6 +199,10 @@ class Book:
             now = self.clock.now().timestamp()
             if task.wake > now:
                 return min(task.wake - now, 30), None, 0
+            # Only a synchronous cache check here. Unknown authorization must
+            # not burn a due stage, postpone expiry or block control writes.
+            if now < task.end and ready is not None and not ready():
+                return min(task.end - now, 1), None, 0
             key = Key(self.principal, task.target)
             if ledger.blocks(key):
                 raise RuntimeError("inconsistent_control")
@@ -230,10 +252,10 @@ class Book:
         await self.store.transaction(close)
         self.changed.set()
 
-    async def run(self) -> None:
+    async def run(self, *, ready: Callable[[], bool] | None = None) -> None:
         while not self.closing:
             self.changed.clear()
-            delay = await self.tick()
+            delay = await self.tick(ready=ready)
             if delay <= 0:
                 await asyncio.sleep(0)
                 continue

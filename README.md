@@ -1,5 +1,7 @@
 # Hestia Agent
 
+[三轮外审修复与自回归](docs/engineering/外审修复与自回归.md)（现行修复、检查边界及回退；各阶段原始数据保留为历史记录）
+
 **M3 · 0.9.0 · Mac 本机合成测试版**　[M5 开发记录](docs/engineering/M5-同网与离线提醒.md) · [M3D 依赖与联合恢复](docs/engineering/M3D-依赖版本与联合恢复.md) · [M3C 自动经历摘要](docs/engineering/M3C-自动经历摘要.md) · [M3B 本机检索](docs/engineering/M3B-跨日记忆检索.md) · [M3A 显式治理](docs/engineering/M3A-显式记忆与治理.md) · [设计进度](docs/项目设计文档.md#m3) · [M2.1 隐私基线](docs/engineering/M2-主对话与自然委托.md#privacy)
 
 菜单栏与主窗口共用一条对话。支持中文备忘、定时与截止提醒、显式记忆管理和本机回忆；普通模型对话仍需单独授权。仅用合成资料，非日用版本。模型默认关闭，不需要安装 Hermes。M1 通知和登录项实测不等于新标识已获系统授权。
@@ -22,18 +24,23 @@ M3 包含显式记忆、本机被动回忆、窄模板自动经历摘要和依�
 
 1. 在「主对话」输入“明天下午三点提醒我交材料，五点截止”。在「委托」核对当前状态或用表单指定办理余量。明确的委托不依赖模型。选中任务只查看，点「针对这项说」才引用。
 2. 「模型与用量」可选择单行 Key 文件，独立授权本次 Core 直连 DeepSeek 官方 `deepseek-flash`。实际请求会计费，不要把密钥贴进聊天。Hermes 配置只读预览，不能替代授权。可随时撤销，已发送的请求不能撤回。
-3. 发送问题后可独立插话；用「接着说」带上指定前文。「改口」只替换未交付回答。试试“明天下午四点叫我去取件”，拟稿不会自行登记。普通对话仍仅短期展示，不自动转成记忆。
+3. 发送问题后可独立插话；用「接着说」带上指定前文。「改口」只替换未交付回答。试试“明天下午四点叫我去取件”，拟稿不会自行登记。普通闲聊仅短期展示，只有上文列出的明确保存和启用的窄模板摘要会进入长期记忆。
 4. 不希望新输入交给模型时，勾选「新输入仅本机处理」。当前界面保持选择，不会阻止你明确保存本机记忆；不撤销已有授权或在途请求。要停用全部模型，使用「模型与用量」的撤销按钮。自然语言限制是补充保护，不能覆盖所有说法。
 5. “不要发到网上；……”或“别传出去；……”会保护整条输入。范围不清时在本机提示，独立明确的委托仍可执行。点「接着说」再说“忘了那次”，会停止该引用及同源对话的续接、重试和待交付回答；缺少目标时请先引用。明确说“忘掉我做蛋糕这件事”且未指定引用时，仍按此前全部短期对话处理。
 6. “记住，但别主动提”没有具体本人陈述，不会从引用推断事实。“删除这条记忆”只在本机指引选择，不执行模糊删除。要删除长期条目，请到「记忆」复核。模型文字不能代替本机操作回执。
 
-**升级与回退**：M3D 将隔离配置从 SQLite v5 升到 v6，并增加同级恢复 guard 目录中的无正文记忆栅栏清单。升级前受限备份会去掉短期对话正文；不要把 v6 交给 M2.1，也不要回滚或覆盖当前库、guard 或栅栏清单。已部署 M3B v5 的配置只在 head 校验通过时迁移；当前 v6 缺失／损坏栅栏清单会让 Core 进入恢复隔离。回退程序会关闭部分 M3 能力，必须保留当前库与见证，具体见[M3D 恢复说明](docs/engineering/M3D-依赖版本与联合恢复.md)。
+回执未明时，可用原请求重试，或「停止等待并刷新核对」。停止等待不会撤销已提交的动作；重新输入会产生新请求，先查当前记录。删除记忆时先核对同源影响数量，确认后同源派生也会失效；独立对话和旧备份不在范围内。
+
+**改时和暂缓**：非一次性提醒已响后，改到另一个未来首次时刻会重新约响并取代原暂缓。仅调整截止会保留已响阶段与暂缓。如已暂停派发、暂缓超过新窗口或手机接管待核，以面板说明为准。系统受理或显示不等于办理完成。
+
+**升级与回退**：M3D 将隔离配置从 SQLite v5 升到 v6，并增加同级恢复 guard 目录中的无正文记忆栅栏清单。新生成的升级前受限备份会去掉短期对话与长期记忆正文；已有历史备份、系统快照及导出不随新删除改写。不要把 v6 交给 M2.1，也不要回滚或覆盖当前库、guard 或栅栏清单。已部署 M3B v5 的配置只在 head 校验通过时迁移；当前 v6 缺失／损坏栅栏清单会让 Core 进入恢复隔离。回退程序会关闭部分 M3 能力，必须保留当前库与见证，具体见[M3D 恢复说明](docs/engineering/M3D-依赖版本与联合恢复.md)。
 
 - `make check-m3a`：离线[显式写入、用途和删除](tests/m3a/test_explicit.py)、[迁移、隔离和故障](tests/m3a/test_recovery.py)。
 - `make check-m3b`：离线[本机回忆、改述、当前版本、用途隔离与无答案对照](tests/m3b/test_retrieval.py)。合成结果不是 B3 总体验收。
 - `make check-m3c`：离线验证[自动摘要正反例、开关与来源约束](tests/m3c/test_auto_summary.py)及[10 条合成改述](tests/m3c/test_b3_experience_replay.py)。
 - `make check-m3d`：离线验证[来源依赖、修订／删除栅栏、SQLite v6 迁移和旧快照恢复](tests/m3d/test_dependency_restore.py)。
-- `make check-m5`：离线验证[M5 A02 首个 Core 交接切片](tests/m5/test_m5_handoff.py)。它不构建 APK、不连手机，也不代表 B5 通过。
+- `make check-m5`：离线验证[M5 Core 交接与 M5B 配对逻辑](tests/m5/test_m5b_pairing.py)。它不构建 APK、不连手机，也不代表 B5 通过。
+- `make pair-m5b`：选择 Mac Wi-Fi 接口后启动单设备局域网配对窗口。Android 扫描一次性码，两端核对短确认码；只读取隔离 Core 合成数据。它不连接日用库、不启用提醒调度或公网。
 - `make check-m2`：离线 [B2 与 X3](tests/m2/test_b2.py)、[授权和迟到回执](tests/m2/test_authority.py)、[外发与回执边界](tests/m2/test_closeout.py)、[隐私与引用范围](tests/m2/test_privacy.py)、[升级恢复](tests/m2/test_restart.py)。真实模型测试单独运行，见 [M2 记录](docs/engineering/M2-主对话与自然委托.md)。
 - `make check-m1`：独立跑 [B1 本地对照](tests/m1/test_book.py)、[崩溃与恢复](tests/m1/test_recovery.py)和[IPC](tests/m1/test_endpoint.py)，不申请系统权限。
 - `make check-macos`：除原样包和投影外，构建独立 check 标识的 M3 应用，在临时配置验证 Swift → 冻结 Core 的显式记忆、本机回忆、自动摘要、删除重启，并检查配置目录外的恢复 head 与 v6 记忆清单，不使用系统通知。普通双击版不包含测试驱动。
@@ -53,7 +60,7 @@ make check
 ```
 
 - `install-tools` 是显式联网步骤。按 [工具版本](tools/versions.toml) 和 [.python-version](.python-version) 在本仓库 `.tools/` 准备 uv 和标准 CPython，不改 PATH 或系统 Python。已有相符版本且 uv 可发现指定解释器时可省略。优先使用项目内工具。
-- `bootstrap` 先离线验锁，再按 [uv.lock](uv.lock) 联网同步默认开发组到 `.venv/`，不更新锁、不下载解释器。运行依赖为 jsonschema、referencing（禁止远端解析）、h11（HTTP 帧）及 PyYAML（本地受限预览）；此命令不安装打包组。
+- `bootstrap` 先离线验锁，再按 [uv.lock](uv.lock) 联网同步默认开发组到 `.venv/`，不更新锁、不下载解释器。运行依赖为 jsonschema、referencing（禁止远端解析）、h11（HTTP 帧）、PyYAML（本地受限预览）及 cryptography（同网配对与身份验证）；此命令不安装打包组。
 - `doctor` 只读报告工具与项目实际加载的版本。`check` 离线核对锁、已装依赖和运行时，再跑计划检查、Ruff、mypy strict 与 pytest。测试使用独立临时 HOME 和合成输入，阻断 Python 常用网络调用；这不是系统沙箱。不要传入个人配置、凭据或业务数据。
 - `check-docs` 检查主表、分期和本地链接；`check-core` 检查静态规约、分层、锁漂移和集成测试；`check-contracts` 检查契约与匿名样例。另可单跑 `check-integration`、`check-replay` 或 `check-boundaries`。分项均需先准备环境。`format` 才会整理 Python 源码。
 
@@ -78,6 +85,7 @@ make check
 ```sh
 make bootstrap-macos
 make bootstrap-android
+make check-android-app  # 首次准备 Gradle 和 App 依赖，需要 SDK 36
 make check-all
 ```
 
@@ -85,7 +93,7 @@ make check-all
 - `make check-android`：按[工具摘要](tools/kotlin.toml)校验 Kotlin 2.3.21 编译器与 kotlinx.serialization 1.10.0，编译并运行 Kotlin/JVM 消费方。Apple Silicon 用项目内 Temurin 17；Linux 用已有 JDK 17（优先 `JAVA_HOME_17_X64`、`JAVA_HOME`）。准备需要 curl 和归档工具，不修改全局 JDK。未构建 APK，不涉及 Android SDK 或真机。
 - `make check-android-app`：在 `apps/android` 工程运行 Android JVM 单元测试；`make build-android` 先跑该测试再构建 `apps/android/app/build/outputs/apk/debug/app-debug.apk`。这两个命令需要 JDK 17、Android SDK 36 和 Gradle Wrapper 8.13，不修改全局工具链。
 - `make install-android`：安装 debug APK 到已授权设备；`make smoke-android`：安装后启动 `hestia.android/.MainActivity` 并核对 resumed 状态。设备端的 USB 安装确认、系统通知权限和锁屏操作仍需人工确认，失败不得写成真机通过。
-- `make check` 仍只执行通用离线检查；`make check-all` 执行通用检查和上述两端对照。样包、工具及缓存不入库。
+- `make check` 仍只执行通用离线检查；`make check-all` 执行通用检查、Mac 冻结态（含专用临时子进程中断恢复）、两端投影和离线 Android App JVM 单测。Gradle 8.13 缓存或 SDK 缺失会失败，不静默跳过。样包、工具及缓存不入库。
 
 ## 运行 M0 隔离示例
 
@@ -107,7 +115,7 @@ make check-replay
 - [合法样例](contracts/examples/v1/valid.json) 与[拒绝样例](contracts/examples/v1/invalid.json)：拒绝例按 `id` 定位；有 `raw` 的必须原样编码，不能先转成字典丢掉重复键。错误只返回稳定分类。
 - [三种顺序的预期](contracts/examples/v1/scenarios.json) 引用同一创建请求。重传不增加任务，取消在先不交接，交接在先只核对原操作。[局部控制样例](contracts/examples/v1/scoped.json) 只取消指定意图。主体由测试会话限定，不从命令载荷取得。
 - [双端投影](contracts/examples/v1/projections.json) 从已限定对象的合成回执生成；[公共对照](scripts/consumers.py)分别交给 Swift 和 Kotlin/JVM。锁屏只验证文案，模型只验白名单模拟记录。
-- [常规工作流](.github/workflows/check.yml) 定义 plan、portable、macos、android 和 gate。实际 GitHub 运行与本地检查分别取证。专用故障分支的红灯必须与记录中的 X1 反例对应，不能将基础设施故障算作负对照成功。
+- [常规工作流](.github/workflows/check.yml) 定义 plan、portable、macos、android 和 gate。android 作业分开执行投影和 App JVM 单测。实际 GitHub 运行与本地检查分别取证。专用故障分支的红灯必须与记录中的 X1 反例对应，不能将基础设施故障算作负对照成功。
 
 ## 失败与清理
 

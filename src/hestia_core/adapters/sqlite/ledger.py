@@ -18,7 +18,7 @@ from hestia_core.domain.control import (
 )
 from hestia_core.domain.conversation import Attempt, Part, Turn, Usage
 from hestia_core.domain.handoff import Handoff
-from hestia_core.domain.memory import Memory
+from hestia_core.domain.memory import Memory, fact_key
 from hestia_core.domain.reminder import Notice, Reminder, Schedule
 
 
@@ -44,15 +44,23 @@ class SqlLedger:
             )
         ]
 
-    def has_memory_fact(self, principal: str, fact: str) -> bool:
-        return (
-            self._db.execute(
-                """SELECT 1 FROM memory_items WHERE principal=? AND body IS NOT NULL
-                   AND json_extract(body,'$.fact')=? LIMIT 1""",
-                (principal, fact),
-            ).fetchone()
-            is not None
-        )
+    def matching_memory(self, principal: str, fact: str, *, unique: bool = True) -> Memory | None:
+        key = fact_key(fact)
+        match = None
+        for saved, memory_id in self._db.execute(
+            """SELECT json_extract(body,'$.fact'), memory_id FROM memory_items
+               WHERE principal=? AND body IS NOT NULL ORDER BY rowid DESC""",
+            (principal,),
+        ):
+            if fact_key(saved) == key:
+                if match is not None:
+                    # Pre-fix profiles may contain both an explicit and an
+                    # automatic record. Never choose a write target by rowid.
+                    raise ValueError("duplicate_memory")
+                match = self.memory(Key(principal, memory_id))
+                if not unique:
+                    break
+        return match
 
     def memory_capture_enabled(self, principal: str) -> bool:
         row = self._db.execute(
@@ -107,10 +115,26 @@ class SqlLedger:
             if not dependency or dependency[0] != item.revision - 1 or not dependency[3]:
                 raise ValueError("stale_revision")
             source = item.fact_source
+            reaffirmed = False
             if source != dependency[1]:
-                if self.entry(Key(principal, source)) is None:
+                if (
+                    self.entry(Key(principal, source)) is None
+                    or self._db.execute(
+                        "SELECT 1 FROM memory_source_fences WHERE principal=? AND source_id=?",
+                        (principal, source),
+                    ).fetchone()
+                ):
                     raise ValueError("stale_revision")
-                self._fence_source(principal, str(dependency[1]), item.changed_at)
+                prior = self.memory(Key(principal, item.memory_id))
+                if prior is None:
+                    raise ValueError("incomplete_dependency")
+                # Confirming the same experience changes this item's support,
+                # not the truth of separate facts from the original statement.
+                reaffirmed = (
+                    prior.reason == "experience"
+                    and item.reason == "explicit"
+                    and fact_key(prior.fact) == fact_key(item.fact)
+                )
             self._revise(principal, item.memory_id, item.revision - 1, item.changed_at, body)
             changed = self._db.execute(
                 """UPDATE memory_dependencies SET revision=?,source_id=?,source_revision=1,active=1
@@ -120,6 +144,19 @@ class SqlLedger:
             if changed.rowcount != 1:
                 raise ValueError("incomplete_dependency")
             self._fence_revision(principal, item.memory_id, item.revision, False, item.changed_at)
+            if source != dependency[1] and not reaffirmed:
+                # Move the corrected item first; only the old source is withdrawn.
+                self.apply_source_fence(principal, str(dependency[1]), item.changed_at)
+
+    def memory_family(self, principal: str, source_id: str) -> tuple[tuple[str, int], ...]:
+        return tuple(
+            (row[0], row[1])
+            for row in self._db.execute(
+                """SELECT memory_id,revision FROM memory_dependencies
+                   WHERE principal=? AND source_id=? AND active=1 ORDER BY memory_id""",
+                (principal, source_id),
+            )
+        )
 
     def erase_memory(self, principal: str, item: Memory, now: int) -> None:
         dependency = self._db.execute(
@@ -127,20 +164,17 @@ class SqlLedger:
                WHERE principal=? AND memory_id=?""",
             (principal, item.memory_id),
         ).fetchone()
-        if not dependency or dependency[0] != item.revision or not dependency[2]:
+        if (
+            not dependency
+            or dependency[0] != item.revision
+            or dependency[1] != item.fact_source
+            or not dependency[2]
+        ):
             raise ValueError("stale_revision")
-        self._fence_source(principal, str(dependency[1]), now)
-        self._revise(principal, item.memory_id, item.revision, now, None)
-        changed = self._db.execute(
-            """UPDATE memory_dependencies SET revision=?,source_id=NULL,source_revision=NULL,active=0
-               WHERE principal=? AND memory_id=? AND revision=? AND active=1""",
-            (item.revision + 1, principal, item.memory_id, item.revision),
-        )
-        if changed.rowcount != 1:
-            raise ValueError("incomplete_dependency")
-        self._fence_revision(principal, item.memory_id, item.revision + 1, True, now)
+        self.apply_source_fence(principal, item.fact_source, now)
 
-    def _fence_source(self, principal: str, source_id: str, at: int) -> None:
+    def apply_source_fence(self, principal: str, source_id: str, at: int) -> None:
+        """Invalidate all remaining dependents in the same live or recovery transaction."""
         if not source_id:
             raise ValueError("incomplete_dependency")
         self._db.execute(
@@ -148,6 +182,24 @@ class SqlLedger:
             (principal, source_id, at),
         )
         self.memory_revocations_changed = True
+        for memory_id, revision in self.memory_family(principal, source_id):
+            item = self._db.execute(
+                """SELECT changed_at FROM memory_items
+                   WHERE principal=? AND memory_id=? AND revision=? AND body IS NOT NULL""",
+                (principal, memory_id, revision),
+            ).fetchone()
+            if not item or revision >= 2147483647:
+                raise RuntimeError("incomplete_memory")
+            changed_at = max(at, item[0])
+            self._revise(principal, memory_id, revision, changed_at, None)
+            changed = self._db.execute(
+                """UPDATE memory_dependencies SET revision=?,source_id=NULL,source_revision=NULL,active=0
+                   WHERE principal=? AND memory_id=? AND revision=? AND active=1""",
+                (revision + 1, principal, memory_id, revision),
+            )
+            if changed.rowcount != 1:
+                raise RuntimeError("incomplete_memory")
+            self._fence_revision(principal, memory_id, revision + 1, True, changed_at)
 
     def _fence_revision(
         self, principal: str, memory_id: str, revision: int, deleted: bool, at: int
@@ -339,6 +391,19 @@ class SqlLedger:
         else:
             raise RuntimeError("incomplete_handoff")
         task = Reminder(**fields)
+        evidence = task.handoff
+        if (
+            type(task.revision) is not int
+            or type(task.control_version) is not int
+            or not evidence.task_revision <= task.revision <= 2147483647
+            or not evidence.control_version <= task.control_version <= 2147483647
+            or (
+                evidence.owner == "mac"
+                and (evidence.task_revision, evidence.control_version)
+                != (task.revision, task.control_version)
+            )
+        ):
+            raise RuntimeError("incomplete_handoff")
         if row["wake"] != task.wake:
             raise RuntimeError("incomplete_schedule")
         return task

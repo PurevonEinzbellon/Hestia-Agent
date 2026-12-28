@@ -48,6 +48,7 @@ struct LocalTask: Decodable, Identifiable, Sendable {
     let revision, rank: Int
     let stopped, once, read, acknowledged, elapsed, paused: Bool
     let schedule: WindowPlan?
+    let plan, handoff_warning: String?
     let wake, snooze: Int?
     let notices: [Evidence]
     var id: String { target }
@@ -56,12 +57,14 @@ struct LocalTask: Decodable, Identifiable, Sendable {
 struct Reply: Decodable, Sendable {
     struct Receipt: Decodable, Sendable {
         let request_id, kind: String
-        let action, target, purpose, scope, cleanup: String?
+        let action, target, purpose, scope, cleanup, plan: String?
+        let wake: Int?
         let revision: Int?
         let enabled: Bool?
     }
     let memories: [PinnedMemory]?
     let memory: PinnedMemory?
+    let affected_count: Int?
     let more: Bool?
     let automatic_capture: Bool?
     let claim, scope: String?
@@ -82,6 +85,66 @@ struct Reply: Decodable, Sendable {
 
 enum ServiceError: Error {
     case offline, incompatible, failed, refused(String), waiting, stopped
+    case loginUnconfirmed
+}
+
+// Registration is not a running Core. Only the matching handshake and the
+// current registration state together confirm a switch in either direction.
+struct LoginTransition {
+    let status: () -> SMAppService.Status
+    let snapshot: () throws -> Reply
+    let drain: () throws -> Void
+    let register: () throws -> Void
+    let unregister: () throws -> Void
+    let waitForAgent: () throws -> Reply
+    let startManual: () throws -> Reply
+
+    private var disabled: Bool {
+        let value = status()
+        return value == .notRegistered || value == .notFound
+    }
+
+    func change(_ enable: Bool) throws -> Reply {
+        let current: Reply?
+        do { current = try snapshot() }
+        catch ServiceError.offline { current = nil }
+        // A failed identity check or a malformed response is not an absent service.
+        if let current, current.mode != "agent" && current.mode != "manual" {
+            throw ServiceError.incompatible
+        }
+        if enable {
+            if status() == .requiresApproval { throw ServiceError.waiting }
+            if status() == .enabled {
+                if let current, current.mode == "agent" { return current }
+                if current != nil { throw ServiceError.loginUnconfirmed }
+            } else {
+                guard let current else { throw ServiceError.offline }
+                guard current.mode == "manual", disabled else { throw ServiceError.loginUnconfirmed }
+                try drain()
+                do { try register() } catch {
+                    if disabled { _ = try? startManual() }
+                    throw ServiceError.loginUnconfirmed
+                }
+                if status() == .requiresApproval { throw ServiceError.waiting }
+                guard status() == .enabled else { throw ServiceError.loginUnconfirmed }
+            }
+            let reply = try waitForAgent()
+            guard reply.mode == "agent", status() == .enabled else { throw ServiceError.loginUnconfirmed }
+            return reply
+        }
+        if disabled {
+            if let current, current.mode == "manual" { return current }
+            if current != nil { throw ServiceError.loginUnconfirmed }
+        } else {
+            if current?.mode == "agent" { try drain() }
+            do { try unregister() } catch { throw ServiceError.loginUnconfirmed }
+            guard disabled else { throw ServiceError.loginUnconfirmed }
+        }
+        // The normal start path respects an explicit stop. Never force resume.
+        let reply = try startManual()
+        guard reply.mode == "manual", disabled else { throw ServiceError.loginUnconfirmed }
+        return reply
+    }
 }
 
 enum Client {
@@ -229,21 +292,9 @@ enum Client {
     }
 
     static func login(_ enable: Bool) throws -> Reply {
-        if enable {
-            let current = try exchange(snapshot)
-            if current.mode == "manual" { try drain(explicit: false) }
-            do { try agent.register() } catch {
-                if agent.status == .notRegistered || agent.status == .notFound { _ = try? start() }
-                throw error
-            }
-            guard agent.status == .enabled else { throw ServiceError.waiting }
-            let reply = try awaitReady()
-            guard reply.mode == "agent" else { throw ServiceError.failed }
-            return reply
-        }
-        if (try? exchange(snapshot).mode) == "agent" { try drain(explicit: false) }
-        try agent.unregister()
-        guard agent.status != .enabled else { throw ServiceError.failed }
-        return try start()
+        try LoginTransition(status: { agent.status }, snapshot: { try exchange(snapshot) },
+                            drain: { try drain(explicit: false) }, register: { try agent.register() },
+                            unregister: { try agent.unregister() }, waitForAgent: awaitReady,
+                            startManual: { try start() }).change(enable)
     }
 }

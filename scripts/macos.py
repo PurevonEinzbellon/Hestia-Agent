@@ -5,6 +5,7 @@ import json
 import platform
 import plistlib
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -272,6 +273,31 @@ def compare(app: Path) -> None:
         print(f"source / nested x2: {state}, handoffs={count}, effect={effect}", flush=True)
 
 
+def check_crash_recovery(app: Path, home: Path) -> None:
+    """Only interrupt the dedicated check child created here, never a registered service."""
+    bundle = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    helper = plistlib.loads((app / HELPER / "Contents/Info.plist").read_bytes())
+    require(
+        bundle["CFBundleIdentifier"] == "org.hestia.m3a.check"
+        and helper["CFBundleIdentifier"] == "org.hestia.m3a.check.core"
+        and not any(home.iterdir()),
+        "仅限空目录和合成检查身份",
+    )
+    env = clean_env(home)
+    socket = home / "Library/Application Support/org.hestia.m3a.check/core.sock"
+    with subprocess.Popen([app / BINARY, "--manual"], env=env) as child:
+        try:
+            subprocess.run([app / SHELL, "crash-seed"], env=env, check=True, timeout=15)
+            require(child.poll() is None and socket.is_socket(), "未见合成 Core 监听")
+        finally:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=10)
+        require(child.returncode == -signal.SIGKILL and socket.is_socket(), "未复现套接字残留")
+    subprocess.run([app / SHELL, "crash-recover"], env=env, check=True, timeout=25)
+    require(not socket.exists() and (socket.parent / "stopped").is_file(), "重开后排空未完成")
+
+
 def desktop(uv: Path, mode: str) -> None:
     output = ROOT / "build"
     output.mkdir(exist_ok=True)
@@ -301,6 +327,29 @@ def desktop(uv: Path, mode: str) -> None:
                 "随包 M3 资源不一致",
             )
         if mode == "check":
+            native = Path(tmp) / "check-settings"
+            subprocess.run(
+                [
+                    "swiftc",
+                    "-swift-version",
+                    "6",
+                    "-target",
+                    "arm64-apple-macos15.0",
+                    ROOT / "apps/macos/Native/Notifications.swift",
+                    ROOT / "tests/probes/NotificationOrdering.swift",
+                    "-o",
+                    native,
+                ],
+                check=True,
+                timeout=90,
+            )
+            subprocess.run([native], check=True, timeout=10)
+            with tempfile.TemporaryDirectory(dir="/tmp", prefix="he-") as home:
+                check_crash_recovery(app, Path(home))
+            with tempfile.TemporaryDirectory(dir="/tmp", prefix="hr-") as folder:
+                subprocess.run(
+                    [app / SHELL, "rearm"], env=clean_env(Path(folder)), check=True, timeout=40
+                )
             with tempfile.TemporaryDirectory(dir="/tmp", prefix="hm-") as folder:
                 subprocess.run(
                     [app / SHELL, "smoke"], env=clean_env(Path(folder)), check=True, timeout=45

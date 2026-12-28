@@ -22,6 +22,14 @@ _SELF = re.compile(
     r"|的(?:名字|生日|爱好|偏好|昵称|家乡|故乡|专业|目标)(?:是|在|叫))"
     r"(?!了?$).+$"
 )
+_SELF_DETAIL = re.compile(
+    r"我(?:的?(?!的|室友|舍友|邻居|家人|爸|妈|父亲|母亲|哥哥?|姐姐?|弟弟?|妹妹?|儿子|女儿|孩子|老师|同桌)"
+    r"(?:(?!的)[\u3400-\u9fffA-Za-z0-9]){0,16}考试(?:时间)?(?:改到|改在|定在|在)"
+    r"(?=[^，。；]*(?:[天点日号时]|周[一二三四五六日天]|星期[一二三四五六日天]))"
+    r"[周星期礼拜一二三四五六日天今明后上下个年月号午早晚凌晨点时分半零两七八九十0-9]{2,24}"
+    r"|家(?:的)?(?:猫咪?|狗狗?|兔子|小猫|小狗)(?:名叫|叫|的名字是)[\u3400-\u9fffA-Za-z0-9·]{1,16}"
+    r"|(?:收藏|(?:准备|打算|计划)(?:给(?:妈妈|爸爸|家人|自己|父母))?买)(?!了?$)[\u3400-\u9fffA-Za-z0-9· ]{1,48})"
+)
 _UNCERTAIN = re.compile(
     r"[,，。;；!?！？:：、…【】《》]|假想|假装|万一|举例|例子|比方|比如|例如|可能|也许|大概|应该|"
     r"不确定|听说|觉得|似乎|猜|据说|说过|朋友|同事|同学|别人|他|她|提醒|记下|记住|"
@@ -32,6 +40,10 @@ _CREDENTIAL = re.compile(
     r"验证码|动态码|密码|口令|密钥|秘钥|私钥|助记词|凭据|token|password|api[_-]?key|otp|sk-"
 )
 _MILESTONE_OBJECT = r"[\u3400-\u9fffA-Za-z0-9·]{1,32}"
+_COMPACT_MILESTONE = re.compile(
+    rf"(?P<lead>第一次(?:独立|自己)?|终于)(?P<verb>做成|完成|通过|拿到|跑完|赢得|考过)"
+    rf"(?P<object>{_MILESTONE_OBJECT})"
+)
 _MILESTONE_PREFIX = (
     r"(?:(?:早安[，,])?我(?:今天|昨天|前天|上周|上次)?|早安[，,](?:今天|昨天|前天|上周|上次)?)"
 )
@@ -63,7 +75,7 @@ def validate_fact(text: str) -> str:
     if (
         not text.isprintable()
         or not 3 <= len(text) <= 160
-        or not _SELF.match(text)
+        or not (_SELF.match(text) or _SELF_DETAIL.fullmatch(text))
         or CONDITIONAL.search(normalized)
         or _UNCERTAIN.search(remainder)
         or restriction(text)
@@ -90,10 +102,31 @@ def experience_summary(text: str) -> str | None:
         verb = match.groupdict().get("verb", "做成了").removesuffix("了")
         obj = match.group("object")
         summary = match.group("signal") + ("独立" if independent else "") + verb + obj
-        if _CREDENTIAL.search(compact(summary)) or restriction(summary):
+        try:
+            validate_fact(expand_summary(summary))
+        except ValueError:
             return None
         return summary
     return None
+
+
+def expand_summary(text: str) -> str:
+    """Reconstruct only the grammatical subject/aspect of a known local template."""
+    if match := _COMPACT_MILESTONE.fullmatch(text):
+        return "我" + match["lead"].replace("自己", "独立") + match["verb"] + "了" + match["object"]
+    return text
+
+
+def fact_key(text: str) -> str:
+    """No fuzzy equivalence between arbitrary facts or between principals."""
+    if text.startswith("我首次"):
+        text = "我第一次" + text.removeprefix("我首次")
+    if "第一次" not in text and "终于" not in text:
+        return text
+    if text.startswith("我") and (summary := experience_summary(text)):
+        return expand_summary(summary)
+    body = text.removeprefix("我")
+    return expand_summary(body) if _COMPACT_MILESTONE.fullmatch(body) else text
 
 
 @dataclass(frozen=True)
@@ -145,13 +178,17 @@ class Memory:
     def management_view(self) -> Message:
         # No standing consent is stored: only a direct, one-shot local recall query
         # may read eligible notes. Cloud authorization remains explicitly false.
-        return dict(asdict(self), subject="self", cloud_authorized=False)
+        edit_text = expand_summary(self.fact) if self.reason == "experience" else self.fact
+        return dict(asdict(self), subject="self", cloud_authorized=False, edit_text=edit_text)
 
     def correct(self, text: str, source: str, anchor: int, zone: str, now: int) -> Memory:
+        candidate = text.strip()
+        if self.reason == "experience":
+            candidate = expand_summary(candidate)
         return replace(
             self,
             revision=self.revision + 1,
-            fact=validate_fact(text.strip()),
+            fact=validate_fact(candidate),
             fact_source=source,
             fact_at=anchor,
             fact_zone=zone,

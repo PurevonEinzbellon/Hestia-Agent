@@ -1,6 +1,6 @@
 """Explicit local management inside the dialogue writer's transaction."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from hestia_core.application.ports import Ledger
@@ -27,14 +27,34 @@ def remember(
         proactive_blocked=note.proactive_blocked,
         cloud_blocked=note.cloud_blocked,
     )
-    ledger.put_memory(owner, item)
+    existing = ledger.matching_memory(owner, note.fact)
+    if existing is not None:
+        # A direct confirmation may promote a summary, never loosen a ban or
+        # give a repeated fact another ID that bypasses a previous restriction.
+        promoted = existing.reason == "experience"
+        item = replace(
+            existing,
+            reason="explicit",
+            fact=note.fact if promoted else existing.fact,
+            fact_source=source if promoted else existing.fact_source,
+            fact_at=anchor if promoted else existing.fact_at,
+            fact_zone=zone if promoted else existing.fact_zone,
+            proactive_blocked=existing.proactive_blocked or note.proactive_blocked,
+            cloud_blocked=existing.cloud_blocked or note.cloud_blocked,
+        )
+        if item != existing:
+            item = replace(item, revision=existing.revision + 1, changed_at=now)
+    if item != existing:
+        ledger.put_memory(owner, item)
     # Do not create a second copy that could outlive a correction or deletion.
-    label = "提交时已固定为本机记忆 v1，未发给模型。"
-    if note.proactive_blocked:
+    label = f"提交时已固定为本机记忆 v{item.revision}，未发给模型。"
+    if item.proactive_blocked:
         label += "已禁止主动提起。"
-    if note.cloud_blocked:
+    if item.cloud_blocked:
         label += "已停用云端用途。"
-    part = Part(uuid4().hex, "remember", label + "当前状态见「记忆」。", item.memory_id, 1)
+    part = Part(
+        uuid4().hex, "remember", label + "当前状态见「记忆」。", item.memory_id, item.revision
+    )
     return Turn(source, "记住 · 此处不保留正文", anchor, zone, now, (part,))
 
 
@@ -46,7 +66,7 @@ def capture_experience(
     if (
         fact is None
         or not ledger.memory_capture_enabled(owner)
-        or ledger.has_memory_fact(owner, fact)
+        or ledger.matching_memory(owner, fact, unique=False) is not None
     ):
         return None
     item = Memory(
@@ -88,6 +108,7 @@ class Review:
     revision: int
     claim: str
     expires: float
+    family: tuple[tuple[str, int], ...]
 
 
 class MemoryControls:
@@ -108,8 +129,14 @@ class MemoryControls:
         if data["kind"] != "memory_review" or data.get("scope") != SCOPE:
             raise ValueError("invalid_command")
         item = _current(ledger, self.owner, data)
-        self.review = Review(item.memory_id, item.revision, uuid4().hex, elapsed + 120)
-        return {"claim": self.review.claim, "scope": SCOPE, "memory": item.management_view()}
+        family = ledger.memory_family(self.owner, item.fact_source)
+        self.review = Review(item.memory_id, item.revision, uuid4().hex, elapsed + 120, family)
+        return {
+            "claim": self.review.claim,
+            "scope": SCOPE,
+            "memory": item.management_view(),
+            "affected_count": len(family),
+        }
 
     def change(
         self, ledger: Ledger, cmd: Command, data: Message, now: int, elapsed: float
@@ -123,6 +150,9 @@ class MemoryControls:
                 str(data["zone"]),
                 now,
             )
+            duplicate = ledger.matching_memory(self.owner, updated.fact)
+            if duplicate and duplicate.memory_id != item.memory_id:
+                raise ValueError("duplicate_memory")
             ledger.put_memory(self.owner, updated)
         elif cmd.kind == "memory_disable":
             ledger.put_memory(self.owner, item.disable(str(data["purpose"]), now))
@@ -135,6 +165,7 @@ class MemoryControls:
                 or review.revision != item.revision
                 or review.claim != data.get("claim")
                 or elapsed >= review.expires
+                or review.family != ledger.memory_family(self.owner, item.fact_source)
             ):
                 raise ValueError("review_required")
             ledger.erase_memory(self.owner, item, now)

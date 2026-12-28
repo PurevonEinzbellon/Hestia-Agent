@@ -1,9 +1,11 @@
 """Build and exercise the M5 Android slice without changing global toolchains."""
 
+import hashlib
 import os
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +14,8 @@ APK = ANDROID / "app/build/outputs/apk/debug/app-debug.apk"
 LOCAL_JDK = ROOT / ".tools/kotlin/jdk-17.0.19+10/Contents/Home"
 LOCAL_SDK = ROOT / ".tools/android-sdk"
 PACKAGE = "hestia.android"
+RESULTS = ANDROID / "app/build/test-results/testDebugUnitTest"
+REQUIRED = {"HandoffSnapshotTest", "LanClientTest", "PairingFlowTest"}
 
 
 def tool(name: str) -> str:
@@ -42,11 +46,70 @@ def environment() -> dict[str, str]:
     return env
 
 
-def gradle(env: dict[str, str], *tasks: str) -> None:
+def offline_gradle(env: dict[str, str]) -> Path:
+    # --offline is a Gradle flag, not a wrapper flag; a cold wrapper would
+    # still download its distribution before Gradle could read the option.
+    cache = Path(env.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
+    dists = cache / "wrapper/dists/gradle-8.13-bin"
+    for path in sorted(dists.glob("*/gradle-8.13/bin/gradle")):
+        if (path.parents[2] / "gradle-8.13-bin.zip.ok").is_file() and path.is_file():
+            return path
+    raise SystemExit("缺少 Gradle Wrapper 8.13 缓存；先运行 make check-android-app")
+
+
+def report_stamp(path: Path) -> tuple[int, int, int]:
+    stat = path.stat()
+    return stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def test_evidence(folder: Path, previous: dict[Path, tuple[int, int, int]] | None = None) -> str:
+    passed: set[str] = set()
+    suites: set[str] = set()
+    for path in folder.glob("TEST-*.xml"):
+        # A NO-SOURCE or disabled task may leave an older green XML in place.
+        if previous is not None and previous.get(path) == report_stamp(path):
+            raise ValueError("stale_android_result")
+        root = ET.parse(path).getroot()
+        cases = root.findall("testcase")
+        if (
+            root.tag != "testsuite"
+            or root.get("name") in suites
+            or any(root.get(name) != "0" for name in ("failures", "errors", "skipped"))
+            or not cases
+            or root.get("tests") != str(len(cases))
+        ):
+            raise ValueError("invalid_android_result")
+        for case in cases:
+            name = case.attrib["classname"] + "." + case.attrib["name"]
+            if (
+                name in passed
+                or case.get("classname") != root.get("name")
+                or any(case.find(child) is not None for child in ("failure", "error", "skipped"))
+            ):
+                raise ValueError("invalid_android_case")
+            passed.add(name)
+        suites.add(root.attrib["name"])
+    if not {f"{PACKAGE}.{name}" for name in REQUIRED} <= suites:
+        raise ValueError("missing_android_tests")
+    digest = hashlib.sha256("\n".join(sorted(passed)).encode()).hexdigest()
+    return f"android-app: {len(passed)} JVM tests passed sha256={digest} (no device)"
+
+
+def gradle(env: dict[str, str], *tasks: str, offline: bool = False) -> None:
     wrapper = ANDROID / "gradlew"
     if not wrapper.is_file():
         raise SystemExit("缺少 apps/android/gradlew；先生成并评审 Gradle Wrapper")
-    subprocess.run([str(wrapper), "--no-daemon", *tasks], cwd=ANDROID, env=env, check=True)
+    binary = offline_gradle(env) if offline else wrapper
+    options = ["--offline"] if offline else []
+    previous = {path: report_stamp(path) for path in RESULTS.glob("TEST-*.xml")}
+    subprocess.run(
+        [str(binary), "--no-daemon", "--rerun-tasks", "--no-build-cache", *options, *tasks],
+        cwd=ANDROID,
+        env=env,
+        check=True,
+    )
+    if ":app:testDebugUnitTest" in tasks:
+        print(test_evidence(RESULTS, previous), flush=True)
 
 
 def install(env: dict[str, str]) -> None:
@@ -80,8 +143,8 @@ def smoke(env: dict[str, str]) -> None:
 
 def main(action: str) -> None:
     env = environment()
-    if action == "test":
-        gradle(env, ":app:testDebugUnitTest")
+    if action in ("test", "test-offline"):
+        gradle(env, ":app:testDebugUnitTest", offline=action == "test-offline")
     elif action == "build":
         gradle(env, ":app:testDebugUnitTest", ":app:assembleDebug")
         print(f"android build: {APK}")
@@ -96,5 +159,5 @@ def main(action: str) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("usage: android.py test|build|install|smoke")
+        raise SystemExit("usage: android.py test|test-offline|build|install|smoke")
     main(sys.argv[1])

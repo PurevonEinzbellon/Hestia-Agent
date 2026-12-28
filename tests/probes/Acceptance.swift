@@ -5,6 +5,192 @@ import ServiceManagement
 // Compiled only into the synthetic check/verification builds.
 @MainActor
 enum Acceptance {
+    // Exercise the same transition as the UI. No system registration call,
+    // helper launch or real ServiceManagement status is used here.
+    private static func verifyLoginSwitch() throws {
+        let manual = try JSONDecoder().decode(Reply.self, from: Data(#"{"ok":true,"mode":"manual"}"#.utf8))
+        let agent = try JSONDecoder().decode(Reply.self, from: Data(#"{"ok":true,"mode":"agent"}"#.utf8))
+        var current: Result<Reply, ServiceError> = .success(manual)
+        var state: SMAppService.Status = .notRegistered
+        var events: [String] = []
+        var registerFails = false, unregisterFails = false
+        var deferred = false, oldAgentStillResponds = false, regressed = false, stopped = false
+        let transition = LoginTransition(
+            status: { state }, snapshot: { try current.get() },
+            drain: { events.append("drain") },
+            register: {
+                events.append("register")
+                if registerFails { throw ServiceError.failed }
+                state = deferred ? .requiresApproval : .enabled
+            }, unregister: {
+                events.append("unregister")
+                state = .notRegistered
+                if unregisterFails { throw ServiceError.failed }
+            }, waitForAgent: {
+                events.append("wait")
+                if regressed { state = .notRegistered }
+                return agent
+            }, startManual: {
+                events.append("manual")
+                if stopped { throw ServiceError.stopped }
+                return oldAgentStillResponds ? agent : manual
+            })
+        func check(_ expected: [String]) throws {
+            guard events == expected else { throw ServiceError.failed }
+            events.removeAll()
+        }
+        func unconfirmed(_ enabled: Bool) throws {
+            do { _ = try transition.change(enabled); throw ServiceError.failed }
+            catch ServiceError.loginUnconfirmed {}
+        }
+        guard try transition.change(true).mode == "agent" else { throw ServiceError.failed }
+        try check(["drain", "register", "wait"])
+        current = .success(agent)
+        _ = try transition.change(true)
+        try check([])
+        current = .failure(.incompatible)
+        do { _ = try transition.change(false); throw ServiceError.failed }
+        catch ServiceError.incompatible {}
+        try check([])
+        current = .success(agent)
+        oldAgentStillResponds = true
+        try unconfirmed(false)
+        try check(["drain", "unregister", "manual"])
+        state = .enabled
+        unregisterFails = true
+        try unconfirmed(false)
+        try check(["drain", "unregister"])
+        state = .enabled
+        unregisterFails = false
+        oldAgentStillResponds = false
+        guard try transition.change(false).mode == "manual" else { throw ServiceError.failed }
+        try check(["drain", "unregister", "manual"])
+        current = .success(manual)
+        _ = try transition.change(false)
+        try check([])
+        registerFails = true
+        try unconfirmed(true)
+        try check(["drain", "register", "manual"])
+        registerFails = false
+        regressed = true
+        try unconfirmed(true)
+        try check(["drain", "register", "wait"])
+        deferred = true
+        do { _ = try transition.change(true); throw ServiceError.failed }
+        catch ServiceError.waiting {}
+        try check(["drain", "register"])
+        do { _ = try transition.change(true); throw ServiceError.failed }
+        catch ServiceError.waiting {}
+        try check([])
+        current = .failure(.offline)
+        stopped = true
+        do { _ = try transition.change(false); throw ServiceError.failed }
+        catch ServiceError.stopped {}
+        try check(["unregister", "manual"])
+        print("E-03 frozen: synthetic registration, mode, approval and failure transitions OK")
+    }
+
+    private static func verifyRearm() throws {
+        guard Client.identifier == "org.hestia.m3a.check",
+              try Client.start().permission == -1 else { throw ServiceError.failed }
+        defer { try? Client.drain(explicit: true) }
+        func afterNotices(_ count: Int) throws -> LocalTask {
+            let deadline = Date().addingTimeInterval(10)
+            while Date() < deadline {
+                if let row = try Client.exchange(Client.snapshot).tasks?.first,
+                   row.notices.count == count { return row }
+                usleep(100_000)
+            }
+            throw ServiceError.failed
+        }
+        var alarm = Command.write("alarm")
+        alarm.title = "reschedule-check"
+        alarm.once = false
+        alarm.schedule = WindowPlan(after: 1)
+        _ = try Client.exchange(alarm)
+        let first = try afterNotices(1)
+        guard first.rank == 0, first.wake == nil,
+              first.notices.first?.result == "unknown" else { throw ServiceError.failed }
+        var draft = Draft(first)
+        draft.relative = true
+        var move = draft.command()
+        // Use the same command with a shorter interval than the minute stepper.
+        move.schedule?.after = 4
+        let original = try Client.exchange(move)
+        guard let id = move.request_id, let due = original.receipt?.wake,
+              original.receipt?.plan == "scheduled", original.receipt?.revision == 2,
+              due == (move.occurred_at ?? 0) + 4 else { throw ServiceError.failed }
+        // The write actually committed. Dismissing its uncertain state is not a cancel.
+        let model = Model()
+        model.recordUncertain(move)
+        model.stopWaiting(id)
+        model.retryPending(id)
+        let deadline = Date().addingTimeInterval(4)
+        while model.view == nil && Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
+        guard model.pending == nil, model.tasks.first?.revision == 2,
+              model.tasks.first?.status == "active" else { throw ServiceError.failed }
+        try Client.drain(explicit: true)
+        _ = try Client.start(resume: true)
+        guard try Client.exchange(move).receipt?.wake == due else { throw ServiceError.failed }
+        let latest = try afterNotices(2)
+        guard Set(latest.notices.map(\.stage)) == ["first", "first@2"],
+              Set(latest.notices.map(\.operation)).count == 2,
+              latest.notices.allSatisfy({ $0.result == "unknown" }),
+              latest.wake == nil, latest.revision == 2 else { throw ServiceError.failed }
+        var deadlineAlarm = Command.write("alarm")
+        deadlineAlarm.title = "seconds"
+        deadlineAlarm.once = false
+        deadlineAlarm.schedule = WindowPlan(zone: "UTC", due: due + 103, deadline: due + 3603,
+                                            margin: 1851, minimum: 301, notice: 125)
+        _ = try Client.exchange(deadlineAlarm)
+        guard let detail = try Client.exchange(Client.snapshot).tasks?.first,
+              detail.id == deadlineAlarm.request_id else { throw ServiceError.failed }
+        var partial = Draft(detail)
+        let untouched = partial.command().schedule
+        guard untouched?.zone == "UTC", untouched?.due == due + 103, untouched?.deadline == due + 3603,
+              untouched?.margin == 1851, untouched?.minimum == 301, untouched?.notice == 125
+        else { throw ServiceError.failed }
+        partial.minimum += 1
+        partial.deadline.addTimeInterval(60)
+        let change = partial.command()
+        guard try Client.exchange(change).receipt?.wake == due + 103,
+              let edited = try Client.exchange(Client.snapshot).tasks?.first?.schedule,
+              edited.zone == "UTC", edited.due == due + 103, edited.deadline == (due + 3663) / 60 * 60,
+              edited.margin == 1851, edited.minimum == 360, edited.notice == 125
+        else { throw ServiceError.failed }
+        print("F-01/F-07 frozen: new cycle, committed unknown exit, replay, restart and edit precision OK")
+    }
+
+    private static func verifyPendingExit() throws {
+        let model = Model()
+        var lost = Command.write("memo")
+        lost.title = "must not be dispatched"
+        let separate = Command.write("hold")
+        guard let id = lost.request_id, let second = separate.request_id else { throw ServiceError.failed }
+        model.recordUncertain(lost)
+        model.recordUncertain(lost)
+        model.recordUncertain(separate)
+        model.stopWaiting(second)
+        model.busy = true
+        model.stopWaiting(id)
+        guard model.pending?.request_id == id else { throw ServiceError.failed }
+        model.busy = false
+        model.stopWaiting(id)
+        model.retryPending(id)
+        guard model.pending?.request_id == second, !model.busy else { throw ServiceError.failed }
+        model.stopWaiting(second)
+        let deadline = Date().addingTimeInterval(4)
+        while model.view == nil && Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
+        guard model.pending == nil, model.stoppedWaiting, !model.busy,
+              model.view?.held == false, model.tasks.isEmpty,
+              try Client.exchange(Client.snapshot).tasks?.isEmpty == true else { throw ServiceError.failed }
+        print("F-07 frozen: stop waiting refreshes without retry, cancellation or new writes")
+    }
+
     private static func verifyMemory() throws {
         let list = Command(kind: "memory_list", offset: 0)
         var captureOff = Command.write("memory_capture")
@@ -78,6 +264,7 @@ enum Acceptance {
         guard let savedExperience = try Client.exchange(list).memories?.first,
               savedExperience.reason == "experience",
               savedExperience.fact == "第一次独立做成蛋糕",
+              savedExperience.editableFact == "我第一次独立做成了蛋糕",
               savedExperience.source_id == experience.request_id,
               let experienceTurn = try Client.exchange(Command(kind: "dialogue", offset: 0)).turns?.first,
               experienceTurn.parts.contains(where: { $0.kind == "memory_saved" }) else {
@@ -92,8 +279,17 @@ enum Acceptance {
               experienceAnswer.memory_answer?.text.contains("蛋糕") == true else {
             throw ServiceError.failed
         }
-        let experienceReview = try Client.exchange(savedExperience.command("memory_review"))
-        let experienceDelete = savedExperience.command("memory_delete", claim: experienceReview.claim)
+        let replacement = savedExperience.editableFact.replacingOccurrences(of: "蛋糕", with: "面包")
+        _ = try Client.exchange(savedExperience.command("memory_correct", text: replacement))
+        let updatedAnswer = try Client.exchange(experienceQuestion).memory_answer
+        guard let revised = try Client.exchange(list).memories?.first,
+              revised.id == savedExperience.id, revised.revision == 2,
+              revised.editableFact == "我第一次独立做成了面包", revised.cloud_blocked,
+              updatedAnswer?.text.contains("面包") == true, updatedAnswer?.text.contains("蛋糕") == false,
+              updatedAnswer?.references.first?.revision == revised.revision else { throw ServiceError.failed }
+        let experienceReview = try Client.exchange(revised.command("memory_review"))
+        guard experienceReview.affected_count == 1 else { throw ServiceError.failed }
+        let experienceDelete = revised.command("memory_delete", claim: experienceReview.claim)
         _ = try Client.exchange(experienceDelete)
         try Client.drain(explicit: true)
         _ = try Client.start(resume: true)
@@ -104,7 +300,7 @@ enum Acceptance {
         let afterDelete = try Client.exchange(recall)
         guard afterDelete.memory_answer?.status == "none",
               afterDelete.memory_answer?.references.isEmpty == true else { throw ServiceError.failed }
-        print("M3 frozen: explicit and automatic capture, local recall, dependency fences, deletion and restart OK")
+        print("M3 frozen: explicit and automatic capture, prefilled correction, local recall, dependency fences, deletion and restart OK")
     }
 
     static func run(_ name: String) throws {
@@ -224,9 +420,34 @@ enum Acceptance {
             guard !window.isVisible else { throw ServiceError.failed }
             print("window=closed")
             reply = try Client.exchange(Client.snapshot)
+        case "rearm":
+            try verifyRearm()
+            return
+        case "crash-seed":
+            guard Client.identifier == "org.hestia.m3a.check",
+                  try Client.awaitReady().tasks?.isEmpty == true else { throw ServiceError.failed }
+            var memo = Command.write("memo")
+            memo.title = "crash-check"
+            _ = try Client.exchange(memo)
+            reply = try Client.exchange(Client.snapshot)
+            guard reply.tasks?.count == 1, reply.permission == -1 else { throw ServiceError.failed }
+        case "crash-recover":
+            guard Client.identifier == "org.hestia.m3a.check" else { throw ServiceError.failed }
+            do { try Client.drain(explicit: true); throw ServiceError.failed }
+            catch ServiceError.offline {}
+            guard !Client.stopped else { throw ServiceError.failed }
+            let recovered = try Client.start()
+            defer { try? Client.drain(explicit: true) }
+            guard recovered.mode == "manual", recovered.permission == -1, recovered.isolated == false,
+                  recovered.tasks?.count == 1, recovered.tasks?.first?.title == "crash-check",
+                  recovered.tasks?.first?.notices.isEmpty == true else { throw ServiceError.failed }
+            print("E-04 frozen: stale socket rejected, committed task recovered once")
+            return
         case "smoke":
+            try verifyLoginSwitch()
             _ = try Client.start()
             defer { try? Client.drain(explicit: true) }
+            try verifyPendingExit()
             var alarm = Command.write("alarm")
             alarm.title = "Test"
             alarm.once = true

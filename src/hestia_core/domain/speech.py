@@ -30,6 +30,14 @@ def compact(text: str) -> str:
     return "".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
+def validate_speech(text: str) -> None:
+    """Apply one admission boundary before replay, recall, or ordinary routing."""
+    if not text.strip() or not text.replace("\n", "").isprintable():
+        raise ValueError("invalid_command")
+    if re.search(r"sk-[a-z0-9_-]{12,}", compact(text)):
+        raise ValueError("credential_in_speech")
+
+
 # Inspect the whole submission, not just the fragments chosen for the prompt.
 # Deliberately do not cap the distance between a prohibition and its object.
 _DENY = re.compile(
@@ -50,10 +58,18 @@ _DEVICE = re.compile(
 _PAST = re.compile(
     r"之前|此前|刚才|上次|前文|这段|那段|历史|旧稿|对话|记录|以后|今后|不再|撤销|停用|停止"
 )
+_FORGET_COMMAND = re.compile(
+    r"(?P<request>(?:我)?希望你|请你?|麻烦你?|帮我)?(?:你)?(?:先|就|直接|还是|干脆)?"
+    r"(?:(?:把|将)[^;。,:!]+忘了|(?:(?:把|将)[^;。,:!]+)?(?:忘掉|遗忘|忘记(?!提醒))(?!了))"
+)
+_FORGET_SCOPE = re.compile(
+    r"之前|刚才|此前|上次|前面|前文|对话|聊天|记录|事情|件事|的事|那次|[这那][段条]|吧$"
+)
+_FORGET_UNCLEAR = re.compile(r"忘掉|遗忘|忘记(?!提醒)")
+_QUESTION = re.compile(r"\?|[吗么]$|能不能|能否|可否|可以|能帮")
 _WITHDRAW = re.compile(
-    r"忘掉|忘记(?:这|那|我|刚才|之前|关于)|(?:^|请|帮我|麻烦你|[;。])忘记(?!提醒)|"
-    r"(?:把|将).*(?:忘记|忘了)|遗忘|你记错|我(?:刚才)?说错了|"
-    r"(?:别|不要|不许|禁止|不准|停止|不再)(?:再)?(?:提(?!醒|交|示|供|取|前|高|问)|说起|引用|沿用)|"
+    r"你记错|我(?:刚才)?说错了|"
+    r"(?:别|不要|不许|禁止|不准|停止|不再)(?:再)?(?:提(?!醒|交|示|供|取|前|高|问|了)|说起|引用|沿用)|"
     r"(?:删除|删掉|抹去|移除|清除|清空|擦除|更正|纠正|修改|撤回).*(?:记忆|对话|记录|聊天|这件事|那件事|刚才|前文)|"
     r"(?:记忆|对话|聊天记录).*(?:删除|删掉|清除|清空|撤回|更正|纠正)"
 )
@@ -90,9 +106,21 @@ def _external_denial(value: str) -> bool:
     return bool(_DEVICE.search(value) or (_DENY.search(value) and _EXPORT.search(value)))
 
 
+def _forget_order(phrase: str) -> bool:
+    # Chinese often omits the subject in "把伞忘了". Neither the verb alone
+    # nor a negated, embedded "希望你" grants permission to seal prior chats.
+    command = _FORGET_COMMAND.match(phrase)
+    return bool(
+        command
+        and not _QUESTION.search(phrase)
+        and (command["request"] or _FORGET_SCOPE.search(phrase))
+    )
+
+
 def restriction(text: str) -> Restriction | None:
     value = compact(text)
-    clauses = [clause_body(compact(s)) for s in split(text)]
+    raw = [compact(s) for s in split(text)]
+    clauses = [clause_body(s) for s in raw]
     # Deny the entire submission, but do not infer authority to revoke history
     # by combining an unrelated date, a style instruction and an export noun.
     # Exclude memory-only clauses from history revocation, but never drop
@@ -100,13 +128,23 @@ def restriction(text: str) -> Restriction | None:
     management = {s for s in clauses if _MANAGE.search(s)}
     history = [s for s in clauses if s not in management or re.search(r"对话|聊天|前文|历史", s)]
     controls = [_TOPIC.sub(";", s) for s in history if not STYLE.fullmatch(s)]
-    if _WITHDRAW.search(_KEEP.sub(";", ";".join(history) if management else value)) or any(
-        _PAST.search(s) and _external_denial(s) for s in controls
+    # A report about one's own forgetfulness is not an imperative to revoke
+    # other conversations. Keep ambiguous wording local, including on replay.
+    commands = [
+        _KEEP.sub(";", part)
+        for original, clause in zip(raw, clauses, strict=True)
+        if clause in history
+        for part in re.split(r"[,!:]", original)
+    ]
+    if (
+        _WITHDRAW.search(_KEEP.sub(";", ";".join(history) if management else value))
+        or any(_forget_order(s) for s in commands)
+        or any(_PAST.search(s) and _external_denial(s) for s in controls)
     ):
         return Restriction.HISTORY
     for clause in clauses:
         if _FORGET_LINK.search(clause):
-            if re.search(r"\?|吗$|么$|能不能|能否|可否|可以|能帮", clause):
+            if _QUESTION.search(clause):
                 return Restriction.CLARIFY
             return Restriction.REFERENCE
     if management:
@@ -122,7 +160,12 @@ def restriction(text: str) -> Restriction | None:
         return Restriction.LOCAL
     # An unresolved negative used to disappear as a local "protected" part,
     # allowing the adjoining chat to become a standalone outbound question.
-    if _PRIVATE.search(value) or any(_UNCLEAR.match(s) and not STYLE.match(s) for s in clauses):
+    if (
+        _PRIVATE.search(value)
+        or _FORGET_UNCLEAR.search(value)
+        or any(_FORGET_COMMAND.match(s) for s in commands)
+        or any(_UNCLEAR.match(s) and not STYLE.match(s) for s in clauses)
+    ):
         return Restriction.CLARIFY
     return None
 

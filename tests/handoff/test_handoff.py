@@ -46,6 +46,7 @@ def test_evidence_excludes_noise_but_not_different_outcomes() -> None:
             "source / nested x2: submitted, handoffs=1, effect=effect_unknown",
             "macos: 30 projection checks passed (read model only)",
             "android: 30 projection checks passed (read model only)",
+            "android-app: 18 JVM tests passed sha256=" + "c" * 64 + " (no device)",
         ]
     )
     assert evidence(data) == evidence(data + "\nelapsed_ms=42")
@@ -54,6 +55,8 @@ def test_evidence_excludes_noise_but_not_different_outcomes() -> None:
         "",
         data + "\n" + data,
         data.replace("android:", "missing:"),
+        data.replace("android-app:", "missing:"),
+        data.replace("18 JVM", "0 JVM"),
         data.replace("handoffs=0", "handoffs=1"),
     ):
         with pytest.raises(ValueError, match="missing_or_duplicate_evidence"):

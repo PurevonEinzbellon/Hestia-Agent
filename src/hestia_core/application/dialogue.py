@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import re
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -19,7 +18,7 @@ from hestia_core.domain.reminder import Action, Reminder
 from hestia_core.domain.speech import Restriction, restriction
 
 
-def summary(t: Reminder) -> str:
+def summary(t: Reminder, *, held: bool) -> str:
     if t.status == "reported_done":
         return "本人报告已完成"
     if t.status == "cancelled":
@@ -30,6 +29,15 @@ def summary(t: Reminder) -> str:
         return "已暂停"
     if t.schedule is None:
         return "备忘"
+    plan = t.plan(held=held)
+    if plan == "handoff_pending":
+        return "手机接管状态待核，未确认新安排"
+    if plan == "phone_verified":
+        return "手机登记已核实，呈现待核"
+    if plan == "held":
+        return "已暂停全部派发，恢复后按剩余窗口复核"
+    if plan == "expires_before_snooze":
+        return "暂缓超出可行动窗口，不会补响"
     if t.wake is None:
         return "无后续提醒，完成待核"
     return "下次 " + datetime.fromtimestamp(t.wake, ZoneInfo(t.schedule.zone)).strftime(
@@ -45,7 +53,8 @@ def apply_part(
     if kind not in LABELS:
         return Part(intent, kind, "" if kind == "chat" else item.text)
     if kind == "query" and task:
-        return Part(intent, kind, f"{task.title}：{summary(task)}", task.target, task.revision)
+        status = summary(task, held=ledger.held())
+        return Part(intent, kind, f"{task.title}：{status}", task.target, task.revision)
     if item.schedule and item.schedule.due <= now.timestamp():
         return Part(intent, "clarify", "原时刻已过，请给出新的时间。")
     if (not task and (not item.text or len(item.text) > 200 or not item.text.isprintable())) or (
@@ -78,7 +87,7 @@ def apply_part(
         return Part(intent, "blocked", "先到的取消已生效。")
     label = f"{LABELS[kind]}：{updated.title}"
     if item.schedule:
-        label += " · " + summary(updated)
+        label += " · " + summary(updated, held=ledger.held())
         if end := item.schedule.deadline:
             label += " · 截止 " + datetime.fromtimestamp(
                 end, ZoneInfo(item.schedule.zone)
@@ -114,10 +123,6 @@ def route(book: Book, ledger: Ledger, session: Session, command: Command, data: 
     anchor = int(command.occurred_at.timestamp())
     target = str(data["target"]) if "target" in data else None
     revision = int(str(data["revision"])) if target else None
-    if not text.strip() or not text.replace("\n", "").isprintable():
-        raise ValueError("invalid_command")
-    if re.search(r"sk-[A-Za-z0-9_-]{12,}", text):
-        raise ValueError("credential_in_speech")
     limit = restriction(text)
     note = declaration(text)
     # Only the complete, validated declaration and its own restrictions qualify.

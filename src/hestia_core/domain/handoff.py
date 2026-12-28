@@ -5,6 +5,12 @@ from typing import Literal
 
 type Phase = Literal["mac_owned", "yielded", "phone_active", "phone_verified"]
 
+# Local engineering budgets in seconds, not a platform delivery guarantee.
+REGISTRATION_GRACE = 30
+EXECUTION_RESERVE = 30
+MIN_ACTIVATION_TIME = 15
+WARN_BEFORE = 10
+
 
 @dataclass(frozen=True)
 class Handoff:
@@ -21,6 +27,7 @@ class Handoff:
     control_version: int = 1
     valid_until: int | None = None
     registration_id: str | None = None
+    activate_by: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.phase) is not str or self.phase not in (
@@ -44,14 +51,21 @@ class Handoff:
                 self.device_id is not None
                 or self.registration_id is not None
                 or self.valid_until is not None
+                or self.activate_by is not None
             ):
                 raise ValueError("invalid_mac_handoff")
         elif not self.device_id or not self._valid_id(self.device_id):
             raise ValueError("invalid_handoff_device")
         if self.phase != "mac_owned" and (
-            type(self.valid_until) is not int or self.valid_until <= 0
+            not self.generation or type(self.valid_until) is not int or self.valid_until <= 0
         ):
             raise ValueError("invalid_handoff_window")
+        if self.activate_by is not None and (
+            type(self.activate_by) is not int
+            or self.valid_until is None
+            or not 0 < self.activate_by <= self.valid_until - EXECUTION_RESERVE
+        ):
+            raise ValueError("invalid_activation_window")
         if self.phase in ("yielded",) and self.registration_id is not None:
             raise ValueError("unexpected_registration")
         if self.phase in ("phone_active", "phone_verified") and not self._valid_id(
@@ -80,6 +94,23 @@ class Handoff:
     def pending(self) -> bool:
         return self.phase in ("yielded", "phone_active")
 
+    def warning(self, task_revision: int, control_version: int, now: int) -> str | None:
+        if self.phase == "mac_owned":
+            return None
+        if self.task_revision != task_revision or self.control_version != control_version:
+            return "version_changed"
+        if self.phase == "phone_verified":
+            return None
+        if self.valid_until is None or now >= self.valid_until:
+            return "handoff_expired"
+        if self.phase == "phone_active":
+            return "registration_unconfirmed"
+        if self.activate_by is None or now >= self.activate_by:
+            return "activation_unconfirmed"
+        if now >= self.activate_by - WARN_BEFORE:
+            return "activation_due"
+        return None
+
     def with_mac_versions(self, task_revision: int, control_version: int) -> Handoff:
         """Keep the local owner aligned when a Mac-owned task is edited."""
         if self.phase != "mac_owned":
@@ -102,6 +133,7 @@ class Handoff:
         valid_until: int,
         now: int,
         has_unknown_effect: bool,
+        next_wake: int | None = None,
     ) -> Handoff:
         """Durably remove Mac's execution authority before activation is sent."""
         if (
@@ -122,12 +154,19 @@ class Handoff:
             raise ValueError("invalid_handoff_window")
         if has_unknown_effect:
             raise ValueError("effect_unknown")
+        wake = now if next_wake is None else next_wake
+        if type(wake) is not int or wake >= valid_until:
+            raise ValueError("invalid_handoff_window")
+        activate_by = min(wake + REGISTRATION_GRACE, valid_until - EXECUTION_RESERVE)
+        if activate_by - now < MIN_ACTIVATION_TIME:
+            raise ValueError("handoff_too_late")
         return replace(
             self,
             phase="yielded",
             generation=self.generation + 1,
             device_id=device_id,
             valid_until=valid_until,
+            activate_by=activate_by,
             registration_id=None,
         )
 
@@ -176,6 +215,8 @@ class Handoff:
             raise ValueError("stale_handoff")
         if not self._valid_id(registration_id):
             raise ValueError("invalid_registration")
+        if self.activate_by is None or now >= self.activate_by:
+            raise ValueError("activation_too_late")
         return replace(self, phase="phone_active", registration_id=registration_id)
 
     def verify(

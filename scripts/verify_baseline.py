@@ -11,7 +11,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PREPARE = ("install-tools", "bootstrap", "bootstrap-macos", "bootstrap-android")
+PREPARE = (
+    "install-tools",
+    "bootstrap",
+    "bootstrap-macos",
+    "bootstrap-android",
+    "check-android-app",
+)
 
 
 def evidence(output: str) -> tuple[str, ...]:
@@ -25,6 +31,7 @@ def evidence(output: str) -> tuple[str, ...]:
         r"source / nested x2: submitted, handoffs=1, effect=effect_unknown",
         r"macos: [1-9]\d* projection checks passed \(read model only\)",
         r"android: [1-9]\d* projection checks passed \(read model only\)",
+        r"android-app: [1-9]\d* JVM tests passed sha256=[a-f0-9]{64} \(no device\)",
     ):
         matches = re.findall(pattern + r"(?=\n|$)", output)
         if len(matches) != 1:
@@ -50,6 +57,11 @@ def verify_once(folder: Path, commit: str) -> tuple[str, ...]:
         path.mkdir(mode=0o700)
     env = {
         "HOME": str(home),
+        "GRADLE_USER_HOME": str(home / ".gradle"),
+        "ANDROID_USER_HOME": str(home / ".android"),
+        "ANDROID_SDK_ROOT": os.getenv("ANDROID_SDK_ROOT")
+        or os.getenv("ANDROID_HOME")
+        or str(ROOT / ".tools/android-sdk"),
         "TMPDIR": str(temp),
         "PATH": os.pathsep.join((str(Path(sys.executable).parent), "/usr/bin", "/bin")),
     }

@@ -4,9 +4,27 @@ import UserNotifications
 
 // The helper, not the menu-bar process, owns notification authorization and receipts.
 private let results = Mutex<[String: String]>([:])
-private let authorization = Mutex<Int32>(-1)
+struct SettingsCache: Sendable {
+    private var requested = 0
+    private var applied = 0
+    private(set) var status: Int32 = -1
+
+    mutating func begin() -> Int {
+        requested += 1
+        return requested
+    }
+
+    mutating func finish(_ request: Int, status: Int32) {
+        guard request > applied, request <= requested else { return }
+        applied = request
+        self.status = status
+    }
+}
+
+private let authorization = Mutex(SettingsCache())
 
 private func refresh() {
+    let request = authorization.withLock { $0.begin() }
     UNUserNotificationCenter.current().getNotificationSettings { settings in
         let status: Int32
         switch settings.authorizationStatus {
@@ -14,7 +32,7 @@ private func refresh() {
         case .notDetermined: status = 0
         default: status = 1
         }
-        authorization.withLock { $0 = status }
+        authorization.withLock { $0.finish(request, status: status) }
     }
 }
 
@@ -27,13 +45,13 @@ public func settings(_ request: Int32) -> Int32 {
     } else if request == 0 {
         refresh()
     }
-    return authorization.withLock { $0 }
+    return authorization.withLock { $0.status }
 }
 
 @_cdecl("hestia_post")
 public func post(_ operation: UnsafePointer<CChar>) {
     let identifier = String(cString: operation)
-    let status = authorization.withLock { $0 }
+    let status = authorization.withLock { $0.status }
     guard status == 2 else {
         results.withLock { $0[identifier] = status == 1 ? "denied" : "unavailable" }
         return

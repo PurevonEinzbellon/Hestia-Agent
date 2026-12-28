@@ -6,6 +6,17 @@ private func stamp(_ seconds: Int) -> String {
 }
 
 extension LocalTask {
+    var handoffWarning: String? {
+        switch handoff_warning {
+        case "version_changed": "事项已变更，手机仍是旧版本，远端状态待核。"
+        case "activation_due": "接管即将超时，尚未收到手机确认，请自行留意。"
+        case "activation_unconfirmed": "接管时限已过，手机登记情况不明，Mac 不会补响。"
+        case "registration_unconfirmed": "手机登记待核，未确认呈现。"
+        case "handoff_expired": "行动窗口已过，手机呈现情况不明，不再补响。"
+        default: nil
+        }
+    }
+
     var symbol: String {
         if status == "reported_done" { return "checkmark.circle.fill" }
         if status == "cancelled" { return "xmark.circle" }
@@ -20,8 +31,12 @@ extension LocalTask {
         if stopped { return "已停催 · 完成待核" }
         if paused { return "已暂停" }
         if schedule == nil { return "备忘" }
-        if schedule?.deadline == nil && rank >= 0 { return "已记录交接 · 完成待核" }
+        if plan == "handoff_pending" { return handoffWarning ?? "手机接管状态待核" }
+        if plan == "phone_verified" { return "手机登记已核实 · 呈现待核" }
+        if schedule?.deadline == nil && rank >= 0 && wake == nil { return "已记录交接 · 完成待核" }
         if elapsed { return "行动窗口已过 · 完成待核" }
+        if plan == "held" { return "已暂停全部派发 · 恢复时复核窗口" }
+        if plan == "expires_before_snooze" { return "暂缓超出可行动窗口 · 不会补响" }
         if let wake { return (snooze == nil ? "下次 " : "暂缓至 ") + stamp(wake) }
         return "无后续提醒 · 完成待核"
     }
@@ -34,11 +49,22 @@ struct StatusLine: View {
             Label(model.status, systemImage: model.view == nil ? "bolt.slash" : "bolt.horizontal.circle")
                 .font(.headline)
             if model.view != nil { Text(model.permission).foregroundStyle(.secondary) }
+            if let warning = model.tasks.compactMap(\.handoffWarning).first {
+                Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
             if !model.message.isEmpty {
                 Text(model.message).foregroundStyle(model.failed ? Color.orange : Color.secondary)
             }
-            if let pending = model.pending {
-                Button("回执未明 · 用原请求重试") { model.run(.send(pending)) }.disabled(model.busy)
+            if let id = model.pending?.request_id {
+                Text("回执未明 · 请求 " + String(id.prefix(8))).foregroundStyle(.orange)
+                Button("用原请求重试") { model.retryPending(id) }.disabled(model.busy)
+                Button("停止等待并刷新核对") { model.stopWaiting(id) }.disabled(model.busy)
+                Text("停止等待不会撤销已提交的操作。").font(.caption)
+            }
+            if model.stoppedWaiting {
+                Text("已停止等待，原操作可能已生效。请先核对记录，重新提交会产生新请求。")
+                    .foregroundStyle(.orange)
+                Button("知道了") { model.stoppedWaiting = false }.buttonStyle(.link)
             }
         }.font(.callout).fixedSize(horizontal: false, vertical: true)
     }
@@ -55,6 +81,10 @@ struct PlanEditor: View {
                 }.labelsHidden().pickerStyle(.segmented)
             } else {
                 Text("改时 · " + draft.title).font(.headline).lineLimit(2)
+                if let original = draft.editing, original.rank >= 0 || original.snooze != nil {
+                    Text("改到新的未来提醒时刻会重新约响并取代暂缓。仅调整截止会保留已响阶段和暂缓。")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             if draft.type != .memo {
                 if draft.relative {
@@ -198,6 +228,9 @@ struct Details: View {
                 Image(systemName: task.symbol).font(.largeTitle).foregroundStyle(.tint)
                 Text(task.title).font(.title2.bold()).textSelection(.enabled)
                 Text(task.summary).font(.headline)
+                if let warning = task.handoffWarning, task.summary != warning {
+                    Text(warning).foregroundStyle(.orange)
+                }
                 if let due = task.schedule?.due { Text("提醒 " + stamp(due)) }
                 if let end = task.schedule?.deadline { Text("截止 " + stamp(end)) }
                 if task.once { Text("只提醒一次") }
@@ -211,7 +244,8 @@ struct Details: View {
                 Text("最近交接").font(.headline)
                 if task.notices.isEmpty { Text("尚无交接记录").foregroundStyle(.secondary) }
                 ForEach(task.notices) { notice in
-                    let stage = ["first":"首次", "margin":"从容余量将尽", "last":"最后可行阶段"][notice.stage] ?? "暂缓后复查"
+                    let stageKey = String(notice.stage.prefix { $0 != "@" })
+                    let stage = ["first":"首次", "margin":"从容余量将尽", "last":"最后可行阶段"][stageKey] ?? "暂缓后复查"
                     let state = ["system":"系统已接收，展示待核", "visible":"在通知中心查到", "failed":"系统提交失败",
                                  "expired":"交接时窗口已变化，未提交", "denied":"未获通知权限", "unavailable":"通知不可用"][notice.result] ?? "效果待核，不重复投递"
                     VStack(alignment: .leading, spacing: 4) {

@@ -307,7 +307,7 @@ def test_invalid_handoff_shape_and_unsupported_phase_transitions_are_rejected() 
         "phone.install-1",
         task_revision=1,
         control_version=1,
-        valid_until=T + 1,
+        valid_until=T + 60,
         now=T,
         has_unknown_effect=False,
     )

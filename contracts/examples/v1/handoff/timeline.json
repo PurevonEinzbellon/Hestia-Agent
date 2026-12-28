@@ -1,0 +1,74 @@
+[
+  {
+    "target": "r",
+    "title": "Test",
+    "revision": 1,
+    "control_version": 1,
+    "handoff_owner": "mac",
+    "handoff_pending": false,
+    "handoff": {
+      "phase": "mac_owned",
+      "generation": 0,
+      "device_id": null,
+      "task_revision": 1,
+      "control_version": 1,
+      "valid_until": null,
+      "registration_id": null,
+      "activate_by": null
+    }
+  },
+  {
+    "target": "r",
+    "title": "Test",
+    "revision": 1,
+    "control_version": 1,
+    "handoff_owner": "none",
+    "handoff_pending": true,
+    "handoff": {
+      "phase": "yielded",
+      "generation": 1,
+      "device_id": "phone",
+      "task_revision": 1,
+      "control_version": 1,
+      "valid_until": 1797902760,
+      "registration_id": null,
+      "activate_by": 1797897990
+    }
+  },
+  {
+    "target": "r",
+    "title": "Test",
+    "revision": 2,
+    "control_version": 2,
+    "handoff_owner": "none",
+    "handoff_pending": true,
+    "handoff": {
+      "phase": "yielded",
+      "generation": 1,
+      "device_id": "phone",
+      "task_revision": 1,
+      "control_version": 1,
+      "valid_until": 1797902760,
+      "registration_id": null,
+      "activate_by": 1797897990
+    }
+  },
+  {
+    "target": "r",
+    "title": "Test",
+    "revision": 3,
+    "control_version": 3,
+    "handoff_owner": "none",
+    "handoff_pending": true,
+    "handoff": {
+      "phase": "yielded",
+      "generation": 1,
+      "device_id": "phone",
+      "task_revision": 1,
+      "control_version": 1,
+      "valid_until": 1797902760,
+      "registration_id": null,
+      "activate_by": 1797897990
+    }
+  }
+]

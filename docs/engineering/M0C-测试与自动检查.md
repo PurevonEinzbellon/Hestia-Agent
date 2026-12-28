@@ -6,7 +6,7 @@
 
 ## 同一套检查，本地先跑，GitHub 复跑
 
-**下表是完整目标，不是已通过列表。** M0.1 已提供 `make install-tools`、`doctor`、`bootstrap`、`check`、`check-docs`、`check-core`、`check-contracts`、`check-all` 与 `format`。M0.2 加入 `make run-core`、`check-integration`、`check-replay`。M0.3 增加 `check-boundaries`、`bootstrap-macos`、`bootstrap-android` 与两端检查。M0.4 增加 `check-risks` 和独立手动目标 `probe-macos-window`。M0.5 加入 `check-handoff`、独立复核入口和故障演示。M5 开发另设 `check-m5`，只核对持久交接状态机与 Core 让权，不代替 Android、网络或真机检查。[当前计划](../../tools/checks.toml)覆盖 G01–G14，portable 不代跑平台检查。未接入的目标没有成功占位。见[运行说明](../../README.md)。
+**下表是完整目标，不是已通过列表。** M0.1 已提供 `make install-tools`、`doctor`、`bootstrap`、`check`、`check-docs`、`check-core`、`check-contracts`、`check-all` 与 `format`。M0.2 加入 `make run-core`、`check-integration`、`check-replay`。M0.3 增加 `check-boundaries`、`bootstrap-macos`、`bootstrap-android` 与两端检查。M0.4 增加 `check-risks` 和独立手动目标 `probe-macos-window`。M0.5 加入 `check-handoff`、独立复核入口和故障演示。M5 开发另设 `check-m5`，核对持久交接、Core 让权、M5B 合成配对及 B5 计数反例，不代替 Android、网络或真机检查。[当前计划](../../tools/checks.toml)覆盖 G01–G14，portable 不代跑平台检查。未接入的目标没有成功占位。见[运行说明](../../README.md)。
 
 | 目标 | 作用 | 失败语义 |
 |---|---|---|
@@ -20,14 +20,16 @@
 | `make check-risks` | 通用检查内的 G11 登记、跨进程和合成对照 | 不能用本地回放替代真机或异网实测 |
 | `make probe-macos-window` | 仅手动，图形会话中执行 AppKit 关窗和计时正反对照 | 不纳入 check、check-all 或 Actions；窗口未关闭、计时顺序或交接次数错误均失败 |
 | `make check-macos` | Mac 包、Swift 消费方、内置辅助程序、签名结构与隔离启动 | 适用的构建缺失要失败；无完整 Xcode 时可单报命令行探针，不判产品包通过 |
-| `make check-android` | M0.3 只编译 Kotlin/JVM 消费方、核对投影；有 Android 工程后再加入 Wrapper、lint 和调试构建 | 不能把 Gradle 下载成功当作构建通过 |
-| `make check-m5` | Core 交出提醒后停止 Mac 执行、未知回执阻断移交、A02 代次与版本状态机 | 不构建 APK，不证明配对、系统登记或通知展示 |
-| `make check-all` | 运行本提交声明的全部常规目标，提前列出需要的工具链 | 有适用项却缺环境则报告未完成；不要求每位开发者在本机模拟 GitHub 平台 |
+| `make check-android` | 只编译 Kotlin/JVM 消费方、核对投影；Android 工程另跑 `make check-android-app` | 不能把 Gradle 下载成功当作构建通过 |
+| `make check-m5` | M5 Core 交接与 M5B 一次性票据、双端确认、TLS 身份证明、撤销和坏帧拒绝 | 离线合成；不构建 APK，不证明真机配对、系统登记或通知展示 |
+| `make check-all` | 通用检查、Mac 冻结态（含隔离崩溃重开）、两端投影及 Android App JVM 单测；先准备 Gradle 8.13 缓存与 SDK 36 | 有适用项却缺环境则报告未完成；不要求每位开发者在本机模拟 GitHub 平台 |
 | `make run-core` | 以隔离开发目录启动独立 Core，默认禁用真实接收端 | 不随测试套件启动常驻服务，不注册登录项 |
 | `make format` | 显式整理源码，非检查入口 | CI 只检查，不修改 PR 或自动提交 |
 | `make probe-device / probe-model` | 分别是后续的手动实机入口和实际模型入口 | 不属于 check、check-all 或常规 Actions。单独选择对象、权限和证据范围 |
 
 Makefile 兼容本机已有 Make 3.81，仅做参数和退出码转发。逻辑集中在可单测的 Python 或平台脚本；路径可以含空格，固定工作目录，使用参数数组而非拼接 Shell。任何检查失败返回非零，区分业务失败和环境不具备，不允许后续打印日志覆盖退出码。
+
+**M5 开发期检查。** `make check-android-app` 可联网准备 Wrapper 和构建依赖，并运行 `:app:testDebugUnitTest`。`check-all` 直接使用已准备的 Wrapper 发行缓存及 `--offline` 重跑，强制重新执行且禁用构建缓存；对比运行前后 XML 的文件身份及时间，拒绝 NO-SOURCE 等留下的旧绿报表。核对三个测试类均有本轮用例、无失败、跳过或重复；基线比较包括用例名摘要。Actions 在已有 android 必需作业增加 SDK 准备和同一 App 单测。以上都不安装 APK 或连接设备。
 
 **锁与离线**：实施时首次生成锁是单独的显式变更。常规准备使用 `uv sync --locked`，打包准备额外包含 bundle 组。准备完成后用 `uv lock --check --offline` 验锁，按已准备环境运行测试（例如 `uv run --offline --locked --no-sync python -m pytest` 之前独立执行相同依赖组的 `uv sync --check --offline --locked`，打包组追加 `--group bundle`）。不要让较小的测试组意外移除打包工具。定版脚本同时校验实际解释器、依赖版本和运行时 SQLite；只检查锁文件存在不够。开发环境和打包环境分开准备或固定相同依赖组。依赖获取可联网，**执行普通测试不应访问业务网络**；仅设置 uv 离线并不能阻止被测程序联网。
 
@@ -58,7 +60,7 @@ M0.2 已执行以下 X1 部分和扩充检查，见[实测明细](M0.2-X1-实测
 2. **正向**：40 条各自从空库开始；预期 10 条创建前已拦、15 条已建后取消、15 条交接在先；取消在先仍交接为 0。再重新创建隔离目录跑一遍。只比较业务语义，不比较耗时、临时路径和随机标识。
 3. **负向**：只在测试夹具替换成“取消仅更新已有任务”的错误实现。同一判定器必须报告 10 条过期提交，并能定位到具体顺序。案例在“正确识别故障”时通过。未发现、差异数不符或错误实现混入正常构建都失败。绝不在正式 Core 暴露关闭保护的开关。
 4. **扩充**：另测同号不同主体、取消范围仅一个意图、已交接待核、撤权、同号不同载荷、旧协议、重复字段、写失败和时区；这些不挤进 40 条分母。固定空数据或一律拒绝的实现必须被合法正例拦住。
-5. **对照边界**：X2–X5 保留现有样例和预期，按 M2–M5 的实际能力逐项接入。M0 不为凑 150 行“通过”提前实现所有功能。交接先后、进程崩溃和系统展示仍需后续独立验证。
+5. **对照边界**：X2–X5 保留现有样例和预期，按 M2–M5 的实际能力逐项接入。M0 不为凑 150 行“通过”提前实现所有功能。[现行工程对照](../review/R3-跨模块回放与验收.md#scope)区分 Core / 真实 SQLite、接收端替身和纯契约演练。隔离 Core 崩溃恢复已有单独验证，真实双端移交与系统展示仍需独立验证。
 
 <a id="ci"></a>
 
@@ -70,7 +72,7 @@ M0.2 已执行以下 X1 部分和扩充检查，见[实测明细](M0.2-X1-实测
 flowchart TB
     T["同一提交 · 读取阶段和必需目标"] --> L["Linux · make check"]
     L --> M["macOS · make check-macos"]
-    L --> A["Linux / JDK · make check-android"]
+    L --> A["Linux / JDK / SDK · check-android + check-android-app"]
     T --> G
     L --> G["gate · 按计划逐项核验"]
     M --> G

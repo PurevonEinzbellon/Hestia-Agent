@@ -4,16 +4,17 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from math import log, sqrt
 
-from hestia_core.domain.memory import Memory
+from hestia_core.domain.memory import Memory, fact_key
 
 _QUESTION = re.compile(
     r"(?:[?？]|什么|哪(?:个|位|里|天|种|次)|几(?:点|号|次)|多少|吗|呢|是否|是不是|有没有)"
 )
 _DIRECT_RECALL = re.compile(
-    r"(?:还记得|记得我|我告诉你|我(?:之前|以前|上次|那天|那次|当时|曾经|刚才)(?:说|告诉|提)|"
-    r"(?:之前|以前|上次|那天|那次).{0,8}我(?:说|告诉|提)|我说过)"
+    r"(?:还记得|记得我|我告诉你|我(?:之前|以前|上次|那天|那次|哪次|昨天|当时|曾经|刚才)(?:说|告诉|提)|"
+    r"(?:之前|以前|上次|那天|那次|昨天).{0,8}我(?:说|告诉|提)|我说过)"
 )
 _DIRECT_QUOTE_REQUEST = re.compile(
     r"把我(?:之前|以前|上次|那天|那次)?的?(?:原话|原句).{0,8}(?:念|读|复述|说出来|找出来)"
@@ -63,7 +64,11 @@ _NGRAM_STOP = {
     "什么时",
 }
 _CHAR_STOP = set("我你他她的了是在有和与及这那什么吗呢把就而为从到被")
-_OBJECTS = ("蛋糕", "面包", "饼干", "甜点", "比赛", "课程", "项目", "考试")
+_SPECIFIC_OBJECTS = ("蛋糕", "面包", "饼干", "猫", "狗", "兔子")
+_NAMED_ACTOR = re.compile(
+    r"(?P<actor>(?:同事|同学|朋友)[\u3400-\u9fff]{1,4}|^(?!我|你)[\u3400-\u9fff]{2,4})"
+    r"(?:参加|加入|负责|做过|做的)"
+)
 _ATTRIBUTE_HINTS = (
     (re.compile(r"口味|味道|咸淡|什么味"), "口味"),
     (re.compile(r"哪里|在哪|什么地方|地点|地址"), "地点"),
@@ -137,10 +142,24 @@ def _grams(text: str) -> set[str]:
 
 
 def _object_conflict(question: str, fact: str) -> bool:
-    asked = {noun for noun in _OBJECTS if noun in question}
-    supported = {noun for noun in _OBJECTS if noun in fact}
-    specific = asked - {"甜点", "项目", "课程", "比赛", "考试"}
-    return bool(specific and supported and not specific.intersection(supported))
+    # Topic overlap is not evidence that the speaker, polarity or object agrees.
+    if "喜欢" in question and ("喜欢" not in fact or ("不喜欢" in question) != ("不喜欢" in fact)):
+        return True
+    if any(noun in question and noun not in fact for noun in _SPECIFIC_OBJECTS):
+        return True
+    if _PERSON_RELATION.search(question) and (actor := _NAMED_ACTOR.search(question)):
+        if actor["actor"] not in fact:
+            return True
+    if "考试" in question:
+        if "考试" not in fact:
+            return True
+        prefix = question.partition("考试")[0]
+        subject = re.split(r"说过?|提到|告诉你|我|通过了?|考过了?|[，,:]", prefix)[-1].removeprefix(
+            "的"
+        )
+        if subject and not re.search(r"什么|哪|这次|那次|之前|上次|以前|第一次", subject):
+            return subject not in fact
+    return False
 
 
 def _candidates(question: str, memories: Sequence[Memory]) -> list[_Candidate]:
@@ -182,7 +201,7 @@ def _answer_text(question: str, item: Memory) -> tuple[str, str]:
     normalized_question = _normalize(question)
     fact = item.fact
     reported = (
-        f"据本机保留的经历摘要，你{fact}。"
+        f"据本机保留的经历摘要，你{fact.removeprefix('我')}。"
         if item.reason == "experience"
         else f"据你明确保存的本机记忆：{fact}。"
     )
@@ -212,10 +231,27 @@ def _answer_text(question: str, item: Memory) -> tuple[str, str]:
     return reported, "supported"
 
 
-def recall(text: str, memories: Sequence[Memory]) -> MemoryAnswer | None:
+def recall(
+    text: str, memories: Sequence[Memory], *, asked: datetime | None = None
+) -> MemoryAnswer | None:
     """Return a transient, evidence-bound answer, or None when the input is not recall."""
     if not is_memory_question(text):
         return None
+    # Legacy automatic and explicit twins may have different dates and bans.
+    # Filter by the same narrow identity used at admission, before date slicing.
+    blocked = {fact_key(m.fact) for m in memories if m.recall_blocked}
+    if blocked:
+        memories = [m for m in memories if not m.recall_blocked and fact_key(m.fact) not in blocked]
+    if re.search(r"(?:昨天我|我昨天)(?:说|提到|告诉)", text):
+        # This is the time of the statement, not an inferred date of the event.
+        if asked is None or asked.tzinfo is None:
+            return MemoryAnswer("需要提问时的本地日期才能核对昨天的陈述。", "none")
+        yesterday = asked.date() - timedelta(days=1)
+        memories = [
+            item
+            for item in memories
+            if datetime.fromtimestamp(item.fact_at, asked.tzinfo).date() == yesterday
+        ]
     candidates = _candidates(text, memories)
     if not candidates:
         if re.search(r"原话|原句|逐字", _normalize(text)):

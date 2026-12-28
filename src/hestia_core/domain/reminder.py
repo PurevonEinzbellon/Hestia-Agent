@@ -83,6 +83,8 @@ class Reminder:
     expired: bool = False
     paused: bool = False
     handoff: Handoff = field(default_factory=Handoff)
+    # First revision of the current delivery cycle. Ordinary edits never mint a cycle.
+    cycle_revision: int = 1
 
     @property
     def handoff_pending(self) -> bool:
@@ -122,13 +124,28 @@ class Reminder:
             return None
         return min(min(stages)[0], self.end)
 
+    def plan(self, *, held: bool) -> str:
+        if self.handoff.owner != "mac":
+            return "handoff_pending" if self.handoff_pending else "phone_verified"
+        if self.paused:
+            return "paused"
+        if self.snooze is not None and self.snooze >= self.end:
+            return "expires_before_snooze"
+        if self.wake is None:
+            return "none"
+        return "held" if held else "scheduled"
+
     def advance(self, now: int) -> tuple[Reminder, str | None]:
         if not self.schedule or self.wake is None or now < self.wake:
             return self, None
         if now >= self.end:
             return replace(self, expired=True), None
         rank = max(i for t, i in self.candidates() if t <= now)
-        stage = f"later:{self.snooze_id}" if self.snooze_id else STAGES[rank]
+        stage = STAGES[rank]
+        if self.snooze_id:
+            stage = f"later:{self.snooze_id}"
+        elif self.cycle_revision > 1:
+            stage = f"{stage}@{self.cycle_revision}"
         schedule = self.schedule
         if self.snooze and schedule.deadline is None:
             schedule = replace(schedule, due=max(schedule.due, self.snooze))
@@ -167,7 +184,20 @@ class Reminder:
                     raise ValueError("expired_window")
                 if self.once and self.rank >= 0:
                     raise ValueError("once_used")
-                return replace(updated, schedule=action.schedule, expired=False)
+                moved = (
+                    action.schedule.due != self.schedule.due
+                    and action.schedule.due > now.timestamp()
+                )
+                updated = replace(updated, schedule=action.schedule, expired=False)
+                if moved:
+                    # A new first alarm supersedes an old deferral. Preserve every
+                    # previous notice; only a consumed cycle needs new stage keys.
+                    updated = replace(updated, snooze=None, snooze_id=None)
+                    if self.rank >= 0:
+                        updated = replace(updated, rank=-1, cycle_revision=next_revision)
+                if not replace(updated, paused=False).candidates():
+                    raise ValueError("no_remaining_stage")
+                return updated
             case "snooze" if action.until is not None:
                 if (
                     action.until <= max(now.timestamp(), self.schedule.due)

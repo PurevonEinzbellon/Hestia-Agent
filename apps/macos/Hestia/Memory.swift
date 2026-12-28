@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PinnedMemory: Decodable, Identifiable, Sendable {
     let memory_id, fact, source_id, zone, fact_source, fact_zone, subject, reason: String
+    let edit_text: String?
+    var editableFact: String { edit_text ?? fact }
     let revision, source_at, recorded_at, fact_at, changed_at: Int
     let proactive_blocked, recall_blocked, cloud_blocked, cloud_authorized: Bool
     var id: String { memory_id }
@@ -28,6 +30,7 @@ struct PinnedMemory: Decodable, Identifiable, Sendable {
 struct DeletionReview: Identifiable {
     let item: PinnedMemory
     let id: String
+    let count: Int
 }
 
 @MainActor
@@ -70,8 +73,8 @@ private struct MemoryCard: View {
                     Text("首次提交   " + date(item.source_at, item.zone))
                     Text("来源请求   " + item.source_id)
                     if item.fact_source != item.source_id {
-                        Text("本人纠正   " + date(item.fact_at, item.fact_zone))
-                        Text("纠正请求   " + item.fact_source)
+                        Text("当前依据   " + date(item.fact_at, item.fact_zone))
+                        Text("依据请求   " + item.fact_source)
                     }
                     Text("本机记录   " + date(item.recorded_at, item.zone))
                     Text("最后变更   " + date(item.changed_at, item.zone))
@@ -95,13 +98,13 @@ private struct MemoryCard: View {
                     Button("保存纠正") {
                         model.run(.send(item.command("memory_correct", text: edit.replacement)))
                     }.buttonStyle(.borderedProminent)
-                        .disabled(edit.replacement == item.fact || edit.replacement.isEmpty || edit.replacement.count > 160)
+                        .disabled(edit.replacement == item.editableFact || edit.replacement.isEmpty || edit.replacement.count > 160)
                     Button("放弃更改") { edit.editing = false; edit.replacement = "" }
-                    Text("旧正文将被替换，限制保持不变。").font(.caption).foregroundStyle(.secondary)
+                    Text("替换旧正文并停用旧来源派生，保留用途限制。").font(.caption).foregroundStyle(.secondary)
                 }
             } else {
                 HStack {
-                    Button("纠正", systemImage: "pencil") { edit.replacement = item.fact; edit.editing = true }
+                    Button("纠正", systemImage: "pencil") { edit.replacement = item.editableFact; edit.editing = true }
                     Spacer()
                     Button("删除这条记忆…", systemImage: "trash", role: .destructive) {
                         model.run(.send(item.command("memory_review")))
@@ -161,7 +164,7 @@ struct MemoryList: View {
         .onDisappear { model.memoryPage = nil; model.deleteReview = nil }
         .alert(item: $model.deleteReview) { review in
             Alert(title: Text("删除这条本机记忆（v\(review.item.revision)）？"),
-                  message: Text("\(review.item.fact)\n\n只删除这一条的本机正文，无法撤销。保留无正文的失效标记、请求编号和操作回执。不删除独立对话、委托、文件或外部副本。"),
+                  message: Text("\(review.item.fact)\n\n将删除本条及仍依赖同一来源的本机记忆正文，共 \(review.count) 条，无法撤销。保留无正文的失效标记、请求编号和操作回执。独立对话、委托、旧备份和外部副本不在范围内。"),
                   primaryButton: .destructive(Text("确认删除")) {
                       model.run(.send(review.item.command("memory_delete", claim: review.id)))
                   }, secondaryButton: .cancel(Text("保留")))

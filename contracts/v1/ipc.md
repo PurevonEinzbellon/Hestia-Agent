@@ -15,6 +15,8 @@
 3. 写命令见 [reminder.schema.json](reminder.schema.json)。`request_id` 在本机主体内唯一；重传不改号、不改时间，异体冲突。时刻为 UTC 整秒，时长为秒；`after` 加原始 `occurred_at`，不是加重试时间；保留 IANA 区名。除按请求整次取消外，任务修改要带当前 `revision`。只允许结构化定时、备忘、控制和单机派发开关，不接受客户端自报主体、权限、效果回执。
 4. 其他帧只带 `protocol_version`、`kind`：`snapshot` 另须 `offset`（非负整数）；`authorize_notifications` 申请而非保证授权；`shutdown` 抑制本次登录重启；`switch` 排空让出写者。客户端只能通过明确操作请求授权或停服。
 5. 成功帧 `ok=true`。写入返回原 `receipt`（`request_id` 与 `kind`），查询返回 `tasks`、`mode`、`permission`、`held`、`isolated`。每页最多 50 项，每项最近 12 次交接；完整历史不因分页删除。每项有任务、阅读、回应、阶段、停止和时间窗口，`notices` 按操作号对账。权限 -1/0/1/2 为未知、未申请、不可用、已允许；通知 `system` 仅系统接收，`visible` 仅通知中心查得，均不是阅读或完成。`unknown` 只查原操作；`denied`、`unavailable`、`failed`、`expired` 都不计展示。
+
+结构化 `reschedule` 的回执增加受理时的 `plan` 与 `wake`。只有 `scheduled` 给出预计唤醒秒；单项暂停 `paused`、全局暂停 `held`、交接待核 `handoff_pending`、暂缓越窗 `expires_before_snooze` 均无可承诺的本端时刻（null）。快照还区分 `none`（无后续阶段）和 `phone_verified`（登记已核实，呈现仍待核）；快照的 wake 还可为内部到期检查，不能直接当作可投递承诺。Mac 表单保留原区名和未改字段的整秒值。只改截止保留阶段；已响后把首次时刻改到不同的未来时刻才建立新周期，普通阶段键从 `first/margin/last` 变为 `阶段@该周期起始修订`，不是每次控制修订重发。一次性已用返回 `once_used`，既无新时刻也无剩余阶段返回 `no_remaining_stage`。同号重试返回原回执，当前状态看快照。
 6. 明确拒绝返回 `ok=false` 与稳定 `code`；身份失败断开。不输出原始输入或堆栈。UI 断开后重新取快照，不以实时订阅替代持久任务；本轮未实现跨端事件流。
 
 ## M2 本机扩展：mac_dialogue_v1
@@ -25,6 +27,7 @@ Mac 0.7.2 客户端和内置 Core 沿用 0.7.0 的能力名与 JSON 契约；握
 - 「新输入仅本机处理」省略 `grant`，不发送伪授权或自动撤销授权。Core 在分句前检查整条输入，识别到限制时返回 `protected` 本机说明，独立且明确的本机委托仍可受理。已知限制优先于有效 grant；不创建模型尝试。授权用途仍仅为 `submitted_chat`，不含记忆操作。
 - 0.7.2 在 Mac 提交前另行拦截仅本机模式下的带授权命令和主备重试，不改写同一编号下的原请求。整条输入的已知外发限制、疑似限制和不支持的记忆／主动话题请求均不派发。范围不明的提示沿用 `local` 状态与 `protected` 分句，不授予后续指令新的权限。
 - 对旧对话的停用以可定位的 `parent` 或改口目标的同源引用链为范围。“忘了那次”未指定引用、指定引用已失效时均在本机请求定位，不猜最近一条，不扩大停用。未带引用的明确撤回（如“忘掉我做蛋糕这件事”）沿用此前全部短期对话范围。“别主动提”本身不撤销续接资格，也不形成长期设置。
+- 普通遗忘叙述（如“我把伞忘了”）、感叹（如“别提了，今天真累”）不授权清除旧对话的续接资格；含糊的遗忘要求可留在本机澄清。普通输入、回忆和同号重放在分流前统一检查空白、不可打印字符和凭证形态，拒绝的载荷不占用新请求号。
 - 已停用的已答条目解除绑定，在途及失败条目变为 `revoked/privacy`，不能重试或改走备用。停用不是删除。发送和交付均复核授权、领取、原文和所备上下文。已交接的迟到结果仍收用量。模型自述不构成回执，命中未核实声明时以 `unconfirmed` 隐藏回答。
 - `snapshot.isolated=true` 表示旧库隔离。此时 `dialogue` 的 turns、usage、grants 为空，不能推断“没有历史”或“账已清零”。拒绝新授权与对话写入；可用独立的结构化停催、取消和暂停派发入口。
 - `turn_receipt` 只证明本次受理已入库。原编号同体重传返回原回执，不重复创建任务、调用或发起重试。读取 `dialogue` 获取 `turns`（新到旧，每条含 parts、归属、当前回答状态）、`usage`（按 offset 分页，每页 30 次）、`epoch`、`grants` 和工作器异常标志。任务事实以 `snapshot` 为准，不用旧回执代替实时状态。
@@ -39,7 +42,8 @@ M3A 0.8.0 的 Mac 与内置 Core 引入此能力名，M3B–D 沿用它和 v1 �
 - `say`：仅在整条为明确的本人记忆声明且没有 target、parent、replace 时固定保存。即使携带聊天 grant 也不构造模型请求。成功回 `memory_receipt`，action=remember；时间线为 local / remember，正文不重复写入。不能确定时保留本机说明，记忆管理语言不执行按词猜测的更正或删除。M2 的对话停用不删除长期条目。
 - `memory_list + offset`：返回 `memories`（新增在前，每页 20 条，含管理详情）和 `more`。memory_id 为服务端生成的 32 位小写十六进制标识；revision 为当前整数版本。fact 仅是用户提交的陈述，subject=self、reason=explicit。source_id/source_at/zone 是初始请求、提交秒及区名；fact_source/fact_at/fact_zone 为当前正文依据。recorded_at、changed_at 是本机首次及最后变更秒，不表示事件发生时间。proactive_blocked、recall_blocked、cloud_blocked 为条目禁令；cloud_authorized 固定为 false。
 - 其余均带 `target + revision`，指确切记忆及所见版本。`memory_correct` 另需 text、zone；`memory_disable` 需 purpose=proactive、recall 或 cloud，只收紧该用途。两者递增版本；旧版或已删目标返回 `stale_revision`。正文不合格返回 `invalid_memory`，识别到密钥类输入返回 `credential_in_speech`。
-- `memory_review` 是删除前复核，scope 固定为 `local_memory_only`。回 memory、scope 和短期 claim，不改库。必须向本人展示该版本内容与后果，确认后才发 `memory_delete`，带相同范围、目标、版本与 claim。同一 Core 主体仅保留最近一次复核；120 秒后、重启或目标变更时失效，重新复核。错误令牌返回 `review_required`。删除回执 cleanup=local_logical，不覆盖独立对话、委托、外部副本或物理介质。
+- `memory_review` 是删除前复核，scope 固定为 `local_memory_only`。回 memory、scope、affected_count（含目标的本机同源活动条目数）和短期 claim，不改库。必须向本人展示该版本内容、影响范围与后果，确认后才发 `memory_delete`，带相同范围、目标、版本与 claim。同一 Core 主体仅保留最近一次复核；120 秒后、重启或同源 ID／修订集合变更时失效，重新复核。错误令牌返回 `review_required`。删除回执 cleanup=local_logical，不覆盖独立对话、委托、旧备份、外部副本或物理介质。
+- 自动摘要可用服务器返回的 `edit_text` 预填完整本人陈述；纠正不降低禁令，也不合并其他内容相同的已有条目（`duplicate_memory`）。同一条自动里程碑经本人明确确认可沿用原 ID、更新依据和收紧用途，不撤回旧来源下其他事实。旧库已有多条同一事实时不按行序选择写入目标，返回 `duplicate_memory`；任一现行同事实记录禁问答时，先按同一窄等价键排除该组，再按日期筛选。原请求重放不会重复写入。
 - 除 list、review 外，写命令另需稳定 request_id 和 occurred_at。回执包含 kind=memory_receipt、request_id、action、target、revision；停用另带 purpose，删除另带 scope 与 cleanup。仅证明此次写入，重传原命令可取原回执，不再次执行或恢复旧版本。同号异体冲突。管理命令不接受 grant、主体或自报状态；原模型用途仍只有 submitted_chat。
 
 ## M3B 本机扩展：显式记忆回忆
@@ -47,6 +51,7 @@ M3A 0.8.0 的 Mac 与内置 Core 引入此能力名，M3B–D 沿用它和 v1 �
 0.9.0 沿用 `mac_memory_v1`、`conversation.schema.json` 的 `say` 输入和 v5 存储，不新增请求命令或迁移。Core 只对无 `target`、`parent`、`replace` 且未受整条输入隐私限制的独立回忆问题运行本机词项检索。混合委托、假设、引用和普通输入继续走既有路径，不会顺带取得记忆上下文。
 
 - 一次清楚的本人回忆问题只授权本次本机读取，不形成长期用途授权。候选限定为当前主体、当前有效版本、未删除且 `recall_blocked=false` 的条目。禁止主动提起不屏蔽用户直接询问；停用问答引用、删除和版本纠正即时生效。相似度并列时返回澄清，不选择最近或最新来猜。
+- 普通 `say` 与回忆共享文本检查，先于同号重放、检索与写账；非法控制字符和可识别的凭证不产生回执或问答。“我昨天说”按提问锚点和提问时区的上一个自然日过滤当前陈述时间，不按查库机器时区或推测的经历时间。
 - 命中时，成功响应在既有 `ok` 与无正文 `receipt` 外，可附 `memory_answer`：`text`、`status`（`supported` / `partial` / `ambiguous` / `none`）及 `references`（当前 `memory_id + revision` 列表）。引用为空表示无足够可用证据或需要澄清。部分已知时明确未记录的属性；不能把摘要说成逐字原话。
 - `memory_answer` 仅由 Core 经当前本机 IPC 连接交给 Mac UI。它不写入 `commands.receipts`、`turns`、`usage`、备份副本或模型 Prompt；此请求不发起 HTTP。若普通聊天 grant 同时存在，也不改变此规则。Swift 端只在当前界面进程内短暂显示。
 - IPC 回复丢失时用同一个 `say` request 重放。持久收据仍只有 `turn_receipt`；Core 按当前记忆版本重新计算临时回答。因此删除或纠正后重放不会恢复旧答案。
@@ -62,7 +67,7 @@ M3C 沿用 `say`，只在无 `target`、`parent`、`replace` 的普通直接输�
 
 ## M3D 存储扩展：SQLite v6 来源依赖和恢复栅栏
 
-M3D 的 `006_memory_dependencies.sql` 由 Core 内部迁移，不改变 IPC 命令形状。版本表把当前 `memory_id + revision` 绑定至当前 `source_id + source_revision`；另有来源 fence、修订／删除 fence 和捕获设置表。旧 v5 仅在现有 restore head 验证通过后迁移，回填当前未删除条目的直接依赖，不重放历史消息。
+M3D 的 `006_memory_dependencies.sql` 由 Core 内部迁移，不改变 IPC 命令形状。版本表把当前 `memory_id + revision` 绑定至当前 `source_id + source_revision`；另有来源 fence、修订／删除 fence 和捕获设置表。旧 v5 仅在现有 restore head 验证通过后迁移，回填当前未删除条目的直接依赖；已删条目只回填非活动、无来源依赖与删除栅栏，不重放历史消息。
 
 - 更正／删除在一个 Core 写事务中更新主记录、当前依赖和无正文栅栏；旧来源迟到提交返回 stale revision。删除后的 tombstone 不会因重放或恢复旧 SQLite 而自动复活。
 - Core 在 SQLite 事务提交前，将无正文 fence 原子持久化在 guard 目录的 `restore.head.memory.json`，然后发布常规 head。重启发现清单领先时，先合并栅栏并隐藏旧正文；manifest 丢失、损坏或 schema 未知则进入 Core 恢复隔离，不以当前数据库自行重建已存在 v6 的见证。
@@ -71,5 +76,7 @@ M3D 的 `006_memory_dependencies.sql` 由 Core 内部迁移，不改变 IPC 命�
 ## M5 开发中：提醒快照的只读交接状态
 
 Core 的 M5 首个切片在既有 `snapshot.tasks[]` 项上附加 `control_version`、`handoff`、`handoff_owner` 与 `handoff_pending`。`handoff` 含 `phase`（`mac_owned` / `yielded` / `phone_active` / `phone_verified`）、`generation`、`device_id`、`task_revision`、`control_version`、`valid_until` 与 `registration_id`；按阶段未使用的值为 null。`handoff_owner` 为 `mac`、`phone` 或 `none`；`handoff_pending=true` 表示让权待接管、手机登记待核，或手机证据已因版本变化而失效。
+
+新交出携带 `handoff.activate_by`（UTC 秒），与 `valid_until` 分列，重试不延长。没有激活线的历史证据只供展示。任务顶层 `handoff_warning` 可为空、`activation_due`、`activation_unconfirmed`、`registration_unconfirmed`、`handoff_expired` 或 `version_changed`。Mac 所有时两版本必须相等且非待核；其他阶段禁止证据版本超前，任一落后都只能显示为待核，不能作为现行授权。同版时仅 `yielded`、`phone_active` 待核。阶段与归属固定为 Mac / 无 / 手机 / 手机。时间与拒收语义见 [A02](../../docs/review/R2-问题台账与跨模块契约.md#a02)。
 
 这些字段是只读状态，不新增 M1 命令，也不代表手机已配对或系统已登记。`device_id` 与 `registration_id` 是标识，不是凭据；`yield_to_phone` 尚未接入 IPC。M1 客户端可忽略附加字段；Core 对缺少该字段的旧提醒仍按 Mac 所有解释。完整边界见 [M5 开发记录](../../docs/engineering/M5-同网与离线提醒.md)。

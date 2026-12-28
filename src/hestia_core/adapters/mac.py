@@ -47,7 +47,12 @@ class Mac:
                 if book.closing or self.lib.hestia_settings(-1) != -1:
                     break
                 await asyncio.sleep(0.05)
-        await book.run()
+        # Switch from fast startup polling to a bounded check only when due.
+        # hestia_settings(-1) reads the cache; it never prompts or starts I/O.
+        await book.run(ready=self.settings_known if self.notifications else None)
+
+    def settings_known(self) -> bool:
+        return int(self.lib.hestia_settings(-1)) in (0, 1, 2)
 
     async def collect(self, book: Book) -> None:
         if not self.notifications:

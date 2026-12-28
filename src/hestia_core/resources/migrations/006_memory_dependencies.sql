@@ -41,4 +41,12 @@ INSERT INTO memory_dependencies(principal,memory_id,revision,source_id,source_re
 SELECT principal,memory_id,revision,json_extract(body,'$.fact_source'),1,1
 FROM memory_items WHERE body IS NOT NULL;
 
+-- A v5 tombstone still has a revision. Publish it in the first manifest,
+-- before any reopen, without reconstructing the erased source.
+INSERT INTO memory_dependencies(principal,memory_id,revision,source_id,source_revision,active)
+SELECT principal,memory_id,revision,NULL,NULL,0 FROM memory_items WHERE body IS NULL;
+
+INSERT INTO memory_revision_fences(principal,memory_id,revision,deleted,changed_at)
+SELECT principal,memory_id,revision,1,changed_at FROM memory_items WHERE body IS NULL;
+
 PRAGMA user_version = 6;

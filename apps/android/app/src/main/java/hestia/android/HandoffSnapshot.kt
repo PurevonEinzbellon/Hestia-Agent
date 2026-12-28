@@ -1,16 +1,13 @@
 package hestia.android
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 private val identifier = Regex("[A-Za-z0-9._:-]{1,128}")
@@ -36,6 +33,7 @@ data class HandoffRecord(
     val controlVersion: Int,
     val validUntil: Long?,
     val registrationId: String?,
+    val activateBy: Long? = null,
 )
 
 data class ReminderRecord(
@@ -46,7 +44,10 @@ data class ReminderRecord(
     val owner: String,
     val pending: Boolean,
     val handoff: HandoffRecord,
-)
+) {
+    val staleEvidence: Boolean
+        get() = handoff.taskRevision != revision || handoff.controlVersion != controlVersion
+}
 
 data class HandoffSnapshot(val tasks: List<ReminderRecord>)
 
@@ -78,10 +79,17 @@ object HandoffSnapshotParser {
         val controlVersion = task.positiveInt("control_version")
         val owner = task.string("handoff_owner")
         val pending = task.exactBoolean("handoff_pending")
-        val handoff = parseHandoff(task["handoff"]?.jsonObject ?: throw SnapshotRejected("missing_handoff"))
-        if (handoff.taskRevision != revision || handoff.controlVersion != controlVersion) {
+        val handoff = parseHandoff(task["handoff"] as? JsonObject ?: throw SnapshotRejected("missing_handoff"))
+        val stale = handoff.taskRevision != revision || handoff.controlVersion != controlVersion
+        if (handoff.taskRevision > revision || handoff.controlVersion > controlVersion ||
+            (handoff.phase == HandoffPhase.MAC_OWNED && stale)) {
             throw SnapshotRejected("handoff_version_mismatch")
         }
+        // Old evidence remains visible only as pending. This projection
+        // never authorizes registration, even for an exact version match.
+        val expectedPending = stale || handoff.phase == HandoffPhase.YIELDED ||
+            handoff.phase == HandoffPhase.PHONE_ACTIVE
+        if (pending != expectedPending) throw SnapshotRejected("handoff_pending_mismatch")
         val expectedOwner = when (handoff.phase) {
             HandoffPhase.MAC_OWNED -> "mac"
             HandoffPhase.YIELDED -> "none"
@@ -99,9 +107,16 @@ object HandoffSnapshotParser {
         val deviceId = handoff.nullableIdentifier("device_id")
         val registrationId = handoff.nullableIdentifier("registration_id")
         val validUntil = handoff.nullablePositiveLong("valid_until")
+        val activateBy = handoff.nullablePositiveLong("activate_by")
+        if (activateBy != null && (validUntil == null || activateBy > validUntil - 30L)) {
+            throw SnapshotRejected("invalid_activation_window")
+        }
+        if (phase != HandoffPhase.MAC_OWNED && generation == 0) {
+            throw SnapshotRejected("invalid_handoff_generation")
+        }
         when (phase) {
             HandoffPhase.MAC_OWNED -> {
-                if (deviceId != null || registrationId != null || validUntil != null || generation != 0) {
+                if (deviceId != null || registrationId != null || validUntil != null) {
                     throw SnapshotRejected("invalid_mac_handoff")
                 }
             }
@@ -116,7 +131,8 @@ object HandoffSnapshotParser {
                 }
             }
         }
-        return HandoffRecord(phase, generation, deviceId, taskRevision, controlVersion, validUntil, registrationId)
+        return HandoffRecord(phase, generation, deviceId, taskRevision, controlVersion, validUntil,
+            registrationId, activateBy)
     }
 
     private fun JsonObject.string(key: String): String {
@@ -183,18 +199,16 @@ object HandoffSnapshotParser {
     }
 }
 
-class ReminderQueueStore(private val preferences: android.content.SharedPreferences) {
-    fun hasSavedSnapshot(): Boolean = preferences.contains(KEY)
+internal class ReminderQueueStore(private val preferences: android.content.SharedPreferences) : SnapshotStore {
+    override fun load(): HandoffSnapshot? = preferences.getString(KEY, null)?.let(HandoffSnapshotParser::parse)
 
-    fun load(): HandoffSnapshot? = preferences.getString(KEY, null)?.let(HandoffSnapshotParser::parse)
-
-    fun save(raw: String): HandoffSnapshot {
+    override fun save(raw: String): HandoffSnapshot {
         val parsed = HandoffSnapshotParser.parse(raw)
         check(preferences.edit().putString(KEY, raw).commit()) { "queue_persist_failed" }
         return parsed
     }
 
-    fun clear() {
+    override fun clear() {
         check(preferences.edit().remove(KEY).commit()) { "queue_clear_failed" }
     }
 
