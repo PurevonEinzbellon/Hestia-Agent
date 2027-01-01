@@ -1,5 +1,6 @@
 """E-05: synthetic counterexamples for the measurement tool, NOT device evidence."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -89,7 +90,7 @@ def test_failures_stay_in_denominator_even_after_six_successes() -> None:
     ]
 
 
-def test_visible_evidence_requires_existing_nonempty_attachment(tmp_path) -> None:
+def test_visible_evidence_requires_existing_nonempty_attachment(tmp_path: Path) -> None:
     _, rows = sample(1)
     with pytest.raises(ValueError, match="missing_attachment"):
         validate_attachments(rows, tmp_path)

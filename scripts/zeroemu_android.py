@@ -24,7 +24,9 @@ def main() -> None:
         raise SystemExit("缺少项目内 zeroemu 0.7.0；请先准备已校验的项目工具包")
     if not (SDK / "emulator/lib64/libgfxstream_backend.dylib").is_file():
         raise SystemExit("项目内 Android Emulator 渲染器未安装")
-    if not (SDK / "system-images/android-36.1/google_apis_playstore/arm64-v8a/system.img").is_file():
+    if not (
+        SDK / "system-images/android-36.1/google_apis_playstore/arm64-v8a/system.img"
+    ).is_file():
         raise SystemExit("项目内 Android 16 QPR2 镜像未安装")
     if not APK.is_file():
         raise SystemExit("缺少 Hestia debug APK；先运行 make build-android")
@@ -42,8 +44,13 @@ def main() -> None:
     print("正在启动 zeroemu Android 16；关闭模拟窗口后本命令结束。", flush=True)
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
-            command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, bufsize=1,
+            command,
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
         )
 
         def collect_output() -> None:
@@ -78,7 +85,10 @@ def main() -> None:
                     raise SystemExit(f"zeroemu 在 Android 启动完成前退出；检查日志 {log_path}")
                 result = subprocess.run(
                     [str(adb), "-s", serial, "shell", "getprop", "sys.boot_completed"],
-                    env=env, check=True, capture_output=True, text=True,
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                    text=True,
                 )
                 if result.stdout.strip() == "1":
                     break
@@ -89,8 +99,19 @@ def main() -> None:
             print(f"Android 已启动（{serial}）；安装 Hestia debug APK。", flush=True)
             subprocess.run([str(adb), "-s", serial, "install", "-r", str(APK)], env=env, check=True)
             subprocess.run(
-                [str(adb), "-s", serial, "shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity"],
-                env=env, check=True,
+                [
+                    str(adb),
+                    "-s",
+                    serial,
+                    "shell",
+                    "am",
+                    "start",
+                    "-W",
+                    "-n",
+                    f"{PACKAGE}/.MainActivity",
+                ],
+                env=env,
+                check=True,
             )
             print("Hestia 已启动；请在模拟窗口检查界面。关闭窗口即可结束。", flush=True)
             process.wait()
