@@ -124,7 +124,9 @@ async def run(name: str, window: Path, vault: MacIdentity, *, m5c: bool = False)
         due_seconds = int(os.environ.get("M5C_DUE_SECONDS", "600"))
         async with open_book(profile, clock=SystemClock(), submit=lambda _: None) as book:
             await panel(
-                name, window, vault,
+                name,
+                window,
+                vault,
                 Reconciliation(book, local_contract().action, due_seconds=due_seconds),
             )
     else:
