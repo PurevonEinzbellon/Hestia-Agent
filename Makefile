@@ -12,7 +12,29 @@ $(targets):
 verify-baseline:
 	@python3 -IB scripts/verify_baseline.py
 
-.PHONY: pair-m5b
+.PHONY: run-android-zeroemu
+run-android-zeroemu:
+	@python3 -IB scripts/zeroemu_android.py
+
+.PHONY: pair-m5b probe-m5b pair-m5c probe-m5c probe-m5d-readiness probe-m5d-notification-state probe-m5d-alarm-delivery
+pair-m5c: build/m5b/Pairing.app/Contents/MacOS/HestiaPairing
+	@.venv/bin/python -IB -m hestia_core.lan_main --m5c $(M5_INTERFACE)
+
+probe-m5c: build/m5b/Pairing.app/Contents/MacOS/HestiaPairing
+	@python3 -IB scripts/android.py probe-m5c
+
+probe-m5d-readiness:
+	@python3 -IB scripts/android.py probe-m5d-readiness
+
+probe-m5d-notification-state:
+	@python3 -IB scripts/android.py probe-m5d-notification-state
+
+probe-m5d-alarm-delivery:
+	@python3 -IB scripts/android.py probe-m5d-alarm-delivery
+
+probe-m5b: build/m5b/Pairing.app/Contents/MacOS/HestiaPairing
+	@python3 -IB scripts/android.py probe-m5b
+
 pair-m5b: build/m5b/Pairing.app/Contents/MacOS/HestiaPairing
 	@.venv/bin/python -IB -m hestia_core.lan_main $(M5_INTERFACE)
 

@@ -6,8 +6,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -19,6 +21,11 @@ import java.security.PublicKey
 import java.security.spec.ECGenParameterSpec
 
 internal class Installation(private val context: Context, private val name: String = "m5b") : LinkStore {
+    override val business = BusinessSync(
+        FileJournal(File(context.noBackupFilesDir, "$name-m5c.json")),
+        AndroidSystemAlarm(context),
+        send = { verb, argument -> query(verb, argument) },
+    )
     private val preferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val alias = "hestia.$name.phone"
     private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -31,16 +38,23 @@ internal class Installation(private val context: Context, private val name: Stri
             check(attempt == null && !store().containsAlias(alias)) { "incomplete_installation" }
             return null
         }
-        val certificate = checkNotNull(store().getCertificate(alias)) { "missing_phone_key" }
-        return Link(Endpoint.parse(raw), phoneId(certificate.publicKey), attempt)
+        val certificate = store().getCertificate(alias) ?: throw LostPhoneKey()
+        val id = phoneId(certificate.publicKey)
+        // Older M5B records predate the local binding. A different current
+        // key must never inherit a newer pairing checkpoint or its cache.
+        val expected = preferences.getString("phone", null)
+        if (expected != null && expected != id) throw LostPhoneKey()
+        return Link(Endpoint.parse(raw), id, attempt)
     }
 
     private fun remember(link: Link) {
         check(preferences.edit().putString("endpoint", link.endpoint.encode())
-            .putString("attempt", link.attempt).commit()) { "link_persist_failed" }
+            .putString("attempt", link.attempt).putString("phone", link.phoneId)
+            .commit()) { "link_persist_failed" }
     }
 
     override fun forget() {
+        business.clear()
         store().deleteEntry(alias)
         check(preferences.edit().clear().commit()) { "link_clear_failed" }
     }
@@ -102,12 +116,20 @@ internal class Installation(private val context: Context, private val name: Stri
         return reply
     }
 
-    override fun read(): Reply {
+    override fun status() = query("status")
+
+    override fun read() = query("read")
+
+    private fun query(verb: String, argument: String = "-"): Reply {
         val link = checkNotNull(saved())
         check(link.paired)
         val pair = keys()
-        val (fresh, result) = reconnect(link.endpoint, ::discover) { send(it, pair, "read") }
-        if (result is Reply.Sample && fresh != link.endpoint) remember(link.copy(endpoint = fresh))
+        check(phoneId(pair.public) == link.phoneId)
+        if (verb == "act" || verb == "saved") return send(link.endpoint, pair, verb, argument)
+        val (fresh, result) = reconnect(link.endpoint, ::discover) { send(it, pair, verb, argument) }
+        if (result is Reply.Sample || result == Reply.Paired || result is BusinessReply || result == Reply.Empty) {
+            remember(link.copy(endpoint = fresh))
+        }
         return result
     }
 
@@ -124,7 +146,15 @@ internal class Installation(private val context: Context, private val name: Stri
         val resolver = object : NsdManager.ResolveListener {
             override fun onResolveFailed(info: NsdServiceInfo, error: Int) { pending.finish() }
             override fun onServiceResolved(info: NsdServiceInfo) {
-                pending.finish((info.host as? Inet4Address)?.hostAddress, info.port)
+                // The first address on a dual-stack service may be link-local IPv6.
+                val hosts = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses else listOfNotNull(info.host)
+                val network = if (Build.VERSION.SDK_INT >= 33) info.network else null
+                val address = resolvedHost(endpoint, hosts.filterIsInstance<Inet4Address>()
+                    .mapNotNull { it.hostAddress }, info.port) {
+                    val route = wifi(it)
+                    network == null || network == route
+                }
+                pending.finish(address, info.port)
             }
         }
         val lookup = object : NsdManager.DiscoveryListener {

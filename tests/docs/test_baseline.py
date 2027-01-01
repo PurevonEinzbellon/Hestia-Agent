@@ -101,7 +101,10 @@ def test_number_noise_and_holes() -> None:
 
 
 def test_local_links() -> None:
-    sources = {p: p.read_text(encoding="utf-8") for p in [ROOT / "README.md", *DOCS.rglob("*.md")]}
+    sources = {
+        p: p.read_text(encoding="utf-8")
+        for p in [ROOT / "README.md", *DOCS.rglob("*.md"), *(ROOT / "contracts").rglob("*.md")]
+    }
     anchors = {p: re.findall(r'<a id="([^"]+)">', text) for p, text in sources.items()}
     incoming: set[Path] = set()
     for path, ids in anchors.items():

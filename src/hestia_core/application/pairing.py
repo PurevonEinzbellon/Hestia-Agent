@@ -37,6 +37,11 @@ class Pairing:
         self.deadline = self.now() + 120
         return self.ticket
 
+    def cancel_pending(self) -> None:
+        """Do not carry a QR code or unfinished consent onto another LAN."""
+        self.ticket = None
+        self.candidate = None
+
     def expire(self) -> None:
         if self.now() >= self.deadline:
             self.ticket = None
@@ -85,6 +90,10 @@ class Pairing:
         return "denied"
 
     def revoke(self, peer: str) -> str:
+        self.expire()
+        if self.candidate and self.candidate.peer == peer:
+            self.cancel_pending()
+            return "revoked"
         if self.peer != peer:
             return "denied"
         self.persist(None)

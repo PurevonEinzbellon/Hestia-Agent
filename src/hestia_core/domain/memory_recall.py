@@ -12,9 +12,11 @@ from hestia_core.domain.memory import Memory, fact_key
 _QUESTION = re.compile(
     r"(?:[?？]|什么|哪(?:个|位|里|天|种|次)|几(?:点|号|次)|多少|吗|呢|是否|是不是|有没有)"
 )
+_CHOICE = re.compile(r"(?:选了|选的|选择|选用|采用|挑了|挑的)")
 _DIRECT_RECALL = re.compile(
     r"(?:还记得|记得我|我告诉你|我(?:之前|以前|上次|那天|那次|哪次|昨天|当时|曾经|刚才)(?:说|告诉|提)|"
-    r"(?:之前|以前|上次|那天|那次|昨天).{0,8}我(?:说|告诉|提)|我说过)"
+    r"(?:之前|以前|上次|那天|那次|昨天).{0,8}我(?:说|告诉|提)|我说过|"
+    rf"(?:之前|以前|上次|那天|那次|昨天)我(?:{_CHOICE.pattern}|决定|定下))"
 )
 _DIRECT_QUOTE_REQUEST = re.compile(
     r"把我(?:之前|以前|上次|那天|那次)?的?(?:原话|原句).{0,8}(?:念|读|复述|说出来|找出来)"
@@ -26,7 +28,10 @@ _SELF_RECALL = re.compile(
 _PERSON_RELATION = re.compile(
     r"[\u3400-\u9fff]{2,4}(?:参加|参与|加入|负责|做过|做的).{0,8}(?:什么|哪).{0,5}(?:项目|课程|比赛|工作)"
 )
-_NO_RECALL = re.compile(r"假如|假设|如果|比如|例如|举例|听说|引用|转述|我朋友说|她说|他说")
+_NO_RECALL = re.compile(
+    r"假如|假设|如果|比如|例如|举例|听说|引用|转述|我朋友说|她说|他说|^\s*[\"'“‘「『]|"
+    r"(?<!请)问(?:我|道)?:?[\s\"'“‘「『]*(?:之前|以前|上次|那天|那次|昨天)?我"
+)
 _MIXED_ACTION = re.compile(r"顺便|提醒|安排|取消|新增|删除|更正|停用|设置|同时|此外|并且|再帮我")
 _CLAUSE_BREAK = re.compile(r"[，,。；;！!]+")
 _NGRAM_STOP = {
@@ -65,6 +70,12 @@ _NGRAM_STOP = {
 }
 _CHAR_STOP = set("我你他她的了是在有和与及这那什么吗呢把就而为从到被")
 _SPECIFIC_OBJECTS = ("蛋糕", "面包", "饼干", "猫", "狗", "兔子")
+_PROJECT_PLACE = re.compile(r"在([\u3400-\u9fffA-Za-z0-9]{2,16}?)(?:参加|参与|加入)")
+_JOINED_PROJECT = re.compile(
+    r"(?:参加|参与|加入)[了过的]{0,2}([\u3400-\u9fffA-Za-z0-9]{2,20}?)项目"
+)
+_PROJECT_NAME = re.compile(r"项目(?:以前|之前|当时|原来)?(?:叫|名)")
+_CHOICE_SUBJECT = re.compile(r"(?:选|挑)的([\u3400-\u9fffA-Za-z0-9]{2,16}?)是什么")
 _NAMED_ACTOR = re.compile(
     r"(?P<actor>(?:同事|同学|朋友)[\u3400-\u9fff]{1,4}|^(?!我|你)[\u3400-\u9fff]{2,4})"
     r"(?:参加|加入|负责|做过|做的)"
@@ -93,13 +104,14 @@ class MemoryAnswer:
 class _Candidate:
     memory: Memory
     score: float
-    overlap: int
+    matched: frozenset[str]
 
 
 def _normalize(text: str) -> str:
     normalized = unicodedata.normalize("NFKC", text).casefold()
     for source, target in (
         ("参与", "参加"),
+        ("上回", "上次"),
         ("告诉过", "说过"),
         ("首次", "第一次"),
         ("自己", "独立"),
@@ -141,11 +153,38 @@ def _grams(text: str) -> set[str]:
     return result
 
 
+def _project_conflict(question: str, fact: str) -> bool:
+    if _PROJECT_NAME.search(question) and not re.search(r"参加|参与|加入", question):
+        if not re.search(r"项目(?:名称)?(?:叫|名为|是)", fact):
+            return True
+    if (place := _PROJECT_PLACE.search(question)) and not re.search(r"哪|什么|何处", place[1]):
+        if _normalize(place[1]) not in _normalize(fact):
+            return True
+    if (joined := _JOINED_PROJECT.search(question)) and not re.search(r"哪|什么|几", joined[1]):
+        # A long qualifier may sit between the place and the project name.
+        # Match the given characters in order, not just the shared suffix.
+        remaining = iter(_normalize(fact))
+        return not all(ch in remaining for ch in _normalize(joined[1]) if ch != "的")
+    return False
+
+
 def _object_conflict(question: str, fact: str) -> bool:
     # Topic overlap is not evidence that the speaker, polarity or object agrees.
     if "喜欢" in question and ("喜欢" not in fact or ("不喜欢" in question) != ("不喜欢" in fact)):
         return True
     if any(noun in question and noun not in fact for noun in _SPECIFIC_OBJECTS):
+        return True
+    if "项目" in question and _project_conflict(question, fact):
+        return True
+    if _CHOICE.search(question):
+        if not _CHOICE.search(fact):
+            return True
+        if (choice := _CHOICE_SUBJECT.search(question)) and choice[1] not in ("东西", "选项"):
+            if _normalize(choice[1]) not in _normalize(fact):
+                return True
+    if re.search(r"已经|完成了?", question) and fact.startswith(
+        ("我希望", "我会在", "我准备", "我计划")
+    ):
         return True
     if _PERSON_RELATION.search(question) and (actor := _NAMED_ACTOR.search(question)):
         if actor["actor"] not in fact:
@@ -189,12 +228,13 @@ def _candidates(question: str, memories: Sequence[Memory]) -> list[_Candidate]:
         overlap_weight = sum(weight(term) for term in common)
         record_weight = sum(weight(term) for term in terms)
         score = overlap_weight / sqrt(query_weight * record_weight)
-        if score >= 0.16:
-            results.append(_Candidate(item, score, len(common)))
-    return sorted(
-        results,
-        key=lambda candidate: (-candidate.score, -candidate.overlap, candidate.memory.memory_id),
-    )
+        results.append(_Candidate(item, score, frozenset(common)))
+    results.sort(key=lambda c: (-c.score, -len(c.matched), c.memory.memory_id))
+    if not results or results[0].score < 0.16:
+        return []
+    # Length normalization may demote the longer of two equally evidenced
+    # records even below the cut. Keep it as a reason to clarify, never to cite.
+    return [c for c in results if c.score >= 0.16 or c.matched == results[0].matched]
 
 
 def _answer_text(question: str, item: Memory) -> tuple[str, str]:
@@ -262,7 +302,11 @@ def recall(
             "当前允许用于问答的本机记忆里没有足够依据；这不代表事情从未发生。", "none"
         )
     best = candidates[0]
-    ties = [item for item in candidates if best.score - item.score < 0.035]
+    ties = [
+        item
+        for item in candidates
+        if best.score - item.score < 0.035 or item.matched == best.matched
+    ]
     if len(ties) > 1:
         return MemoryAnswer(
             "有多条同样相关的记忆，我不替你猜是哪一条。请补充一个能区分对象或时间的线索。",

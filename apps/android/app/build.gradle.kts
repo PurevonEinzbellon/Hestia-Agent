@@ -13,8 +13,8 @@ android {
         applicationId = "hestia.android"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0-m5b-dev"
+        versionCode = 5
+        versionName = "0.3.1-m5d-dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }

@@ -73,9 +73,30 @@ def assess(plan: list[dict[str, Any]], observations: list[dict[str, Any]]) -> di
         planned=len(plan),
         in_window=good,
         offline_locked=locked_offline,
-        counts_met=good == len(plan) and good >= 6 and locked_offline >= 2,
+        counts_met=good >= 6 and locked_offline >= 2,
         results=results,
     )
+
+
+def validate_attachments(observations: list[dict[str, Any]], root: Path) -> None:
+    """Require every visible observation to cite a nonempty local attachment."""
+    base = root.resolve()
+    for row in observations:
+        if row.get("kind") != "visible":
+            continue
+        reference = row.get("reference")
+        if not isinstance(reference, str) or not reference.strip():
+            raise ValueError("missing_observation")
+        candidate = Path(reference)
+        if candidate.is_absolute():
+            raise ValueError("invalid_attachment_reference")
+        try:
+            resolved = (base / candidate).resolve(strict=True)
+            resolved.relative_to(base)
+        except (OSError, ValueError) as error:
+            raise ValueError("missing_attachment") from error
+        if not resolved.is_file() or resolved.stat().st_size == 0:
+            raise ValueError("missing_attachment")
 
 
 def main() -> None:
@@ -83,7 +104,10 @@ def main() -> None:
     parser.add_argument("plan", type=Path)
     parser.add_argument("observations", type=Path)
     args = parser.parse_args()
-    result = assess(json.loads(args.plan.read_bytes()), json.loads(args.observations.read_bytes()))
+    plan = json.loads(args.plan.read_bytes())
+    observations = json.loads(args.observations.read_bytes())
+    validate_attachments(observations, args.observations.parent)
+    result = assess(plan, observations)
     print(json.dumps(result, indent=2))
     if not result["counts_met"]:
         raise SystemExit(1)

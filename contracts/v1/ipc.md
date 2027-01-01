@@ -80,3 +80,24 @@ Core 的 M5 首个切片在既有 `snapshot.tasks[]` 项上附加 `control_versi
 新交出携带 `handoff.activate_by`（UTC 秒），与 `valid_until` 分列，重试不延长。没有激活线的历史证据只供展示。任务顶层 `handoff_warning` 可为空、`activation_due`、`activation_unconfirmed`、`registration_unconfirmed`、`handoff_expired` 或 `version_changed`。Mac 所有时两版本必须相等且非待核；其他阶段禁止证据版本超前，任一落后都只能显示为待核，不能作为现行授权。同版时仅 `yielded`、`phone_active` 待核。阶段与归属固定为 Mac / 无 / 手机 / 手机。时间与拒收语义见 [A02](../../docs/review/R2-问题台账与跨模块契约.md#a02)。
 
 这些字段是只读状态，不新增 M1 命令，也不代表手机已配对或系统已登记。`device_id` 与 `registration_id` 是标识，不是凭据；`yield_to_phone` 尚未接入 IPC。M1 客户端可忽略附加字段；Core 对缺少该字段的旧提醒仍按 Mac 所有解释。完整边界见 [M5 开发记录](../../docs/engineering/M5-同网与离线提醒.md)。
+
+<a id="m5c"></a>
+
+## M5C · 同网隔离实例对账 v1
+
+这是显式开启的开发通道，不改变 M1 Unix IPC 或 M5B 样本协议。Mac 的 `pair-m5c` 使用独立 Book，只有该设备获分配的最新一条隔离定时提醒可见；使用原 M1 受理、编辑和取消事务。身份来自 M5B TLS 固定公钥和每次连接的新挑战签名，不接收客户端提供的 principal、角色、设备号或执行凭据。M5B 单独启动时，已配对设备的业务请求返回 `disabled`。读取样本、查配对状态和业务对账互不代替。
+
+**帧。** 沿用 `H5B1`，一连接一行请求，最多 512 字节；响应正文最多 4096 字节，均以 LF 结束。签名覆盖 `H5B1 <pin> <nonce> <verb> <arg>`。参数 `S` 为 `1.<request_id>.<instance_id>.<operation_id>.<revision>.<control_version>.<generation>`。请求标识是 `m5c-` 加 32 位小写十六进制；实例号和操作号各为 32 位小写十六进制。版本为正整数，代次非负，十进制无冗余前导零。这里的 operation 是 M1 local intent 的身份，不是通知阶段的执行操作号。
+
+| 动词与参数 | 效果与返回 |
+|---|---|
+| `sync -` | 只读当前事件，含当前版本保存回执；尚无实例返回 `empty`。 |
+| `sync S.ack` / `sync S.stop` | 只查该控制的原收据及最新事件。同实例已受理返回 `applied`；仍可提交返回 `pending`；旧版本、其他实例或不再适用返回 `stale`。 |
+| `act S.ack` / `act S.stop` | 只接受上述两种 M1 结构化操作。事务内重查安装身份、请求、实例、操作号、两版本和代次。重复请求复用原回执，不重新编辑；旧实例回执不附到新实例。停催在手机本地立即取消系统闹钟。禁止完成、建单及任意命令转发。 |
+| `saved S` | 手机完成本机持久保存后才提交。Core 对精确版本幂等记录 `phone_saved`，返回 `current` 和原保存回执；不匹配返回 `stale` 和最新事件。已停催或已取消的状态也可保存。 |
+| `registered S.R` | `R` 是 32 位小写十六进制登记号。Android 先将登记意图写入本机，再成功调用系统精确闹钟 API 后签名提交。Core 仅在当前交接代次、同一配对设备、任务及控制版本吻合且未过 `activate_by` 时进入 phase 2 `phone_active`；同 ID 重试幂等。 |
+| `verify S.R` | Core 只核实同设备、同代次、同版本、同登记号的 phase 2，进入 phase 3 `phone_verified`；重复核实幂等。版本变化、取消、撤权、登记号不同或有效窗口已过均不授予展示资格。 |
+
+**回包。** `event ` 后是[固定字段和顺序的紧凑 JSON](../examples/v1/handoff/m5c.json)。`outcome` 为 current / pending / stale / applied，只有 applied 带非空 `control_id`（对应 M1 控制回执号）。`event` 的 `task_id`、`instance_id`、`operation_id` 与 `acceptance_id` 来自原意图和受理回执；`saved_id` 为空表示本版尚未核对手机保存。时间均为 UTC 秒。此版限普通定时：`valid_until = due + 60`；phase 0 为 mac_owned、代次 0、无激活线；phase 1 为 yielded、代次为正、`activate_by = due + 30`；phase 2 与 3 携带同一个 `device_id` 和 `registration_id`。交出后保留原 `assigned_revision` 和 `assigned_control`；任一落后即旧交接失效，不移回 Mac。acknowledged / stopped / cancelled 分列，不推断完成。phase 3 只证明 Core 核实 Android 系统登记，不证明通知已呈现、听到或阅读。未授权返回 `denied`；隔离库不可用或业务参数无效返回 `unavailable`。其他未知响应、无回执或断线按结果待核处理。
+
+**恢复。** 设备本地按 Mac pin 与本机公钥指纹隔离。先保存待发操作和原事件，再查 `sync S.action`；仅 pending 且精确同版才发 act，不经地址重试直接重发写请求。登记恢复复用本机 journal 中的原登记号；Core 拒绝授权时先取消本机闹钟并清缓存。Core 以签名身份与完整参数生成稳定请求号，在原命令账本查重后才产生首次操作时间。所有回复都带当前事件，先原子保存再发送 saved；丢失 saved 响应可经下次 sync 找回。若在控制成功和保存回执间另有控制，保留原控制回执，更新到新版本等待核对。授权被拒后清理手机对账缓存，不自行改动 Mac 旧责任。phase 2 / 3 只证明系统接受登记及 Core 核对同一登记，不是通知呈现或用户阅读凭据。

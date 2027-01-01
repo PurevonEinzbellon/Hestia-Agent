@@ -3,11 +3,13 @@
 import asyncio
 import hashlib
 import ipaddress
+import json
 import re
 import secrets
 import ssl
 import tempfile
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,10 +20,11 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from hestia_core.application.pairing import Pairing
+from hestia_core.application.reconciliation import Reconciliation
 
 PRIVATE = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 REQUEST = re.compile(
-    rb"(join|confirm|status|read|revoke) (-|[0-9a-f]{32}|[0-9a-f]{64}) ([0-9a-f]{182}) ([0-9a-f]{16,144})\n"
+    rb"(join|confirm|status|read|revoke|sync|saved|act|registered|verify) ([a-z0-9.-]{1,160}) ([0-9a-f]{182}) ([0-9a-f]{16,144})\n"
 )
 
 
@@ -89,9 +92,9 @@ def verify(request: bytes, pin: str, challenge: str) -> tuple[str, str, str]:
     verb, argument, spki, signature = (field.decode("ascii") for field in match.groups())
     if (
         verb == "join"
-        and len(argument) != 64
+        and not re.fullmatch("[0-9a-f]{64}", argument)
         or verb == "confirm"
-        and len(argument) != 32
+        and not re.fullmatch("[0-9a-f]{32}", argument)
         or verb in ("status", "read", "revoke")
         and argument != "-"
     ):
@@ -112,14 +115,23 @@ class Channel:
         network: ipaddress.IPv4Network,
         sample: bytes,
         changed: Callable[[], None],
+        business: Reconciliation | None = None,
     ) -> None:
         self.pairing = pairing
         self.pin = pin
         self.network = network
         self.sample = sample
         self.changed = changed
+        self.business = business
         self.reads = 0
         self.connections: set[asyncio.StreamWriter] = set()
+        self.closed = False
+
+    def close(self) -> None:
+        # TLS handshakes can finish after the listening socket is closed.
+        self.closed = True
+        for writer in tuple(self.connections):
+            writer.close()
 
     def reply(self, request: bytes, nonce: str) -> bytes:
         peer, verb, arg = verify(request, self.pin, nonce)
@@ -133,21 +145,53 @@ class Channel:
             # A Mac restart forgets attempt IDs but not the approved installation.
             # This query cannot finish a pairing, fetch a sample or extend consent.
             return self.pairing.access(peer).encode()
-        else:
+        elif verb == "read":
             result = self.pairing.access(peer)
             if result == "paired":
                 self.reads += 1
                 self.changed()
                 return b"sample " + self.sample
+        else:
+            raise ValueError("not_sample_protocol")
         if result != "denied":
             self.changed()
         return result.encode()
+
+    async def business_reply(self, request: bytes, nonce: str) -> bytes:
+        peer, verb, arg = verify(request, self.pin, nonce)
+        grant = self.pairing.completed_attempt
+
+        def authorized() -> bool:
+            return (
+                not self.closed
+                and self.pairing.peer == peer
+                and self.pairing.completed_attempt == grant
+            )
+
+        if not authorized():
+            return b"denied"
+        if not self.business:
+            return b"disabled"
+        try:
+            result = await self.business.exchange(peer, verb, arg, authorized)
+        except PermissionError:
+            return b"denied" if not authorized() else b"unavailable"
+        except ValueError:
+            return b"unavailable"
+        if not authorized():
+            return b"denied"
+        if not result:
+            return b"empty"
+        if verb != "sync":
+            self.changed()
+        return b"event " + json.dumps(asdict(result), separators=(",", ":")).encode()
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             address = writer.get_extra_info("peername")
             if (
-                not address
+                self.closed
+                or not address
                 or ipaddress.IPv4Address(address[0]) not in self.network
                 or len(self.connections) >= 12
             ):
@@ -158,11 +202,20 @@ class Channel:
                 writer.write(f"H5B1 {nonce}\n".encode())
                 await writer.drain()
                 request = await reader.readline()
-                # No await between checking current authority and handing bytes to TLS.
+                if self.closed:
+                    return
+                # Both paths recheck authority after their final suspension.
                 try:
-                    result = self.reply(request, nonce)
+                    if request.startswith(
+                        (b"sync ", b"saved ", b"act ", b"registered ", b"verify ")
+                    ):
+                        result = await self.business_reply(request, nonce)
+                    else:
+                        result = self.reply(request, nonce)
                 except ValueError, InvalidSignature:
                     result = b"denied"
+                if self.closed:
+                    return
                 writer.write(result + b"\n")
                 await writer.drain()
         except OSError, TimeoutError, ValueError:

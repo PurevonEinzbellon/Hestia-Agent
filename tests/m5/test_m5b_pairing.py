@@ -3,7 +3,7 @@
 import asyncio
 import ipaddress
 import json
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from cryptography.exceptions import InvalidSignature
@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from hestia_core.adapters.lan import Channel, fingerprint, identity, subnet, verify
 from hestia_core.application.pairing import Candidate, Pairing
+from hestia_core.lan_main import Listener
 from hestia_core.lan_main import sample as isolated_sample
 
 
@@ -78,6 +79,79 @@ def test_attempt_expires_and_mac_consent_is_required() -> None:
     clock.now += 120
     assert pairing.confirm(attempt, phone=None) == "denied"
     assert pairing.access(peer) == "denied"
+
+
+def test_phone_can_withdraw_its_own_pending_consent_only() -> None:
+    writes: list[str | None] = []
+    pairing = Pairing(None, writes.append, Clock())
+    peer = "a" * 64
+    attempt = pairing.join(peer, pairing.issue()).removeprefix("verify ")
+    assert pairing.confirm(attempt, phone=None) == "waiting"
+    assert pairing.revoke("b" * 64) == "denied"
+    assert pairing.candidate and pairing.candidate.mac
+    assert pairing.revoke(peer) == "revoked"
+    assert pairing.confirm(attempt, phone=peer) == "denied"
+    assert pairing.join(peer, pairing.issue()).startswith("verify ")
+    assert not writes
+
+
+@pytest.mark.asyncio
+async def test_rebind_stops_old_clients_and_does_not_move_pending_consent() -> None:
+    pairing = Pairing(None, lambda _: None, Clock())
+    listener = Listener(pairing, "a" * 64, Mock(), b"sample", asyncio.Event())
+    first = ("192.168.1.2", "255.255.255.0")
+    second = ("10.0.0.1", "255.255.255.0")
+    server = Mock(spec=asyncio.Server)
+    with patch.object(Channel, "listen", new=AsyncMock(return_value=server)) as listen:
+        await listener.move(first)
+        ticket = pairing.issue()
+        await listener.move(first)
+        assert listen.await_count == 1 and pairing.ticket == ticket
+        attempt = pairing.join("phone", ticket).removeprefix("verify ")
+        assert pairing.confirm(attempt, phone=None) == "waiting"
+        retired = listener.channel
+        assert retired
+        writer = Mock(spec=asyncio.StreamWriter)
+        retired.connections.add(writer)
+        await listener.move(second)
+        writer.close.assert_called_once()
+        server.abort_clients.assert_called_once()
+        server.wait_closed.assert_awaited_once()
+        assert listener.channel and listener.channel.network == ipaddress.ip_network("10.0.0.0/24")
+        assert pairing.confirm(attempt, phone="phone") == "denied"
+        assert pairing.ticket is None
+        # A late TLS handshake on the retired socket cannot get a challenge.
+        late = Mock(spec=asyncio.StreamWriter)
+        late.get_extra_info.return_value = ("192.168.1.3", 48101)
+        await retired.handle(asyncio.StreamReader(), late)
+        late.write.assert_not_called()
+        late.close.assert_called_once()
+        ticket = pairing.issue()
+        with pytest.raises(ValueError):
+            await listener.move(("8.8.8.8", second[1]))
+        assert not listener.address and not listener.channel and not pairing.ticket
+        assert pairing.join("phone", ticket) == "denied"
+        assert listen.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_rebind_preserves_peer_across_outage_and_retries_without_new_grant() -> None:
+    writes: list[str | None] = []
+    pairing = Pairing("phone", writes.append, Clock())
+    listener = Listener(pairing, "a" * 64, Mock(), b"sample", asyncio.Event())
+    address = ("192.168.1.2", "255.255.255.0")
+    server = Mock(spec=asyncio.Server)
+    with patch.object(Channel, "listen", new=AsyncMock(side_effect=[server, OSError(), server])):
+        await listener.move(address)
+        await listener.move(None)
+        with pytest.raises(OSError):
+            await listener.move(address)
+        assert listener.channel is None and listener.address is None
+        await listener.move(address)
+        assert pairing.access("phone") == "paired" and not writes
+        await listener.move(None)
+        assert pairing.revoke("phone") == "revoked"
+        assert writes == [None]
 
 
 def test_network_and_fingerprint_are_strict() -> None:

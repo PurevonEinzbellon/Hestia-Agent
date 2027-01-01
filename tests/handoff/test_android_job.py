@@ -42,7 +42,19 @@ def test_android_result_is_nonempty_and_rejects_silent_skips(tmp_path: Path) -> 
             f'<testcase classname="hestia.android.{name}" name="example"></testcase></testsuite>'
         )
     baseline = android.test_evidence(tmp_path)
-    assert "3 JVM tests passed" in baseline
+    assert {
+        "HandoffSnapshotTest",
+        "LanClientTest",
+        "PairingFlowTest",
+        "ReconciliationTest",
+    } <= android.REQUIRED
+    assert f"{len(android.REQUIRED)} JVM tests passed" in baseline
+    business = tmp_path / "TEST-ReconciliationTest.xml"
+    evidence = business.read_text()
+    business.unlink()
+    with pytest.raises(ValueError, match="missing_android_tests"):
+        android.test_evidence(tmp_path)
+    business.write_text(evidence)
     path = tmp_path / "TEST-HandoffSnapshotTest.xml"
     previous = {path: android.report_stamp(path)}
     with pytest.raises(ValueError, match="stale_android_result"):

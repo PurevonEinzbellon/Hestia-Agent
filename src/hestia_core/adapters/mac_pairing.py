@@ -32,6 +32,8 @@ def exclusive() -> Iterator[None]:
 class MacIdentity:
     """Store Mac key and currently approved phone SPKI digest as one Keychain item."""
 
+    service = SERVICE
+
     def __init__(self) -> None:
         if __import__("sys").platform != "darwin":
             raise RuntimeError("mac_keychain_required")
@@ -72,8 +74,8 @@ class MacIdentity:
         size, data = u32(), ptr()
         code = self.api.SecKeychainFindGenericPassword(
             None,
-            len(SERVICE),
-            SERVICE,
+            len(self.service),
+            self.service,
             len(ACCOUNT),
             ACCOUNT,
             c.byref(size),
@@ -86,8 +88,8 @@ class MacIdentity:
             record = self._record(None)
             if self.api.SecKeychainAddGenericPassword(
                 None,
-                len(SERVICE),
-                SERVICE,
+                len(self.service),
+                self.service,
                 len(ACCOUNT),
                 ACCOUNT,
                 len(record),
@@ -96,7 +98,7 @@ class MacIdentity:
             ):
                 raise OSError("keychain_create")
         elif code:
-            raise OSError("keychain_read")
+            raise OSError(f"keychain_read:{code}")
         else:
             try:
                 raw = c.string_at(data, size.value)

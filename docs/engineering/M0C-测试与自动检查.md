@@ -6,7 +6,7 @@
 
 ## 同一套检查，本地先跑，GitHub 复跑
 
-**下表是完整目标，不是已通过列表。** M0.1 已提供 `make install-tools`、`doctor`、`bootstrap`、`check`、`check-docs`、`check-core`、`check-contracts`、`check-all` 与 `format`。M0.2 加入 `make run-core`、`check-integration`、`check-replay`。M0.3 增加 `check-boundaries`、`bootstrap-macos`、`bootstrap-android` 与两端检查。M0.4 增加 `check-risks` 和独立手动目标 `probe-macos-window`。M0.5 加入 `check-handoff`、独立复核入口和故障演示。M5 开发另设 `check-m5`，核对持久交接、Core 让权、M5B 合成配对及 B5 计数反例，不代替 Android、网络或真机检查。[当前计划](../../tools/checks.toml)覆盖 G01–G14，portable 不代跑平台检查。未接入的目标没有成功占位。见[运行说明](../../README.md)。
+**下表是完整目标，不是已通过列表。** M0.1 已提供 `make install-tools`、`doctor`、`bootstrap`、`check`、`check-docs`、`check-core`、`check-contracts`、`check-all` 与 `format`。M0.2 加入 `make run-core`、`check-integration`、`check-replay`。M0.3 增加 `check-boundaries`、`bootstrap-macos`、`bootstrap-android` 与两端检查。M0.4 增加 `check-risks` 和独立手动目标 `probe-macos-window`。M0.5 加入 `check-handoff`、独立复核入口和故障演示。M5 开发另设 `check-m5`，核对持久交接、Core 让权、M5B 合成配对、M5C 业务对账、M5D 登记与核验及 B5 计数反例，不代替 Android、网络或真机检查。[当前计划](../../tools/checks.toml)覆盖 G01–G14，portable 不代跑平台检查。未接入的目标没有成功占位。见[运行说明](../../README.md)。
 
 | 目标 | 作用 | 失败语义 |
 |---|---|---|
@@ -21,7 +21,10 @@
 | `make probe-macos-window` | 仅手动，图形会话中执行 AppKit 关窗和计时正反对照 | 不纳入 check、check-all 或 Actions；窗口未关闭、计时顺序或交接次数错误均失败 |
 | `make check-macos` | Mac 包、Swift 消费方、内置辅助程序、签名结构与隔离启动 | 适用的构建缺失要失败；无完整 Xcode 时可单报命令行探针，不判产品包通过 |
 | `make check-android` | 只编译 Kotlin/JVM 消费方、核对投影；Android 工程另跑 `make check-android-app` | 不能把 Gradle 下载成功当作构建通过 |
-| `make check-m5` | M5 Core 交接与 M5B 一次性票据、双端确认、TLS 身份证明、撤销和坏帧拒绝 | 离线合成；不构建 APK，不证明真机配对、系统登记或通知展示 |
+| `make check-m5` | M5 Core 交接与 M5B 一次性票据、双端确认、TLS 身份证明、撤销、断线重绑和坏帧拒绝；M5C/M5D 同实例收据、签名登记与核验、幂等恢复、旧代次及撤权保护 | 离线合成；不构建 APK，不证明真机配对、系统登记或通知展示 |
+| `make probe-m5d-readiness` | 读取目标 Android 上的精确闹钟和通知许可状态 | 设备 instrumentation 只读检查；不请求、不修改权限，不创建系统闹钟 |
+| `make probe-m5b` | [同网实机回归](M5-同网与离线提醒.md#m5b-device)：构建和安装 debug 与 instrumentation APK，以隔离身份执行真实 Wi-Fi TLS、mDNS、密钥恢复和撤销 | 仅手动运行；不随 check、check-all 或 Actions 执行。不改系统网络，不等于手动扫码、设备重启或 B5 |
+| `make probe-m5c` | [同网业务对账](M5-同网与离线提醒.md#m5c)：单次安装依次回归 M5B、真实 M1 临时库与手机端收据、控制冲突和撤权 | 仅手动运行；不触发系统登记或实际呈现。离线 `check-macos` 编译对账面板并读取共享事件，`check-android-app` 验证手机队列与同一事件 |
 | `make check-all` | 通用检查、Mac 冻结态（含隔离崩溃重开）、两端投影及 Android App JVM 单测；先准备 Gradle 8.13 缓存与 SDK 36 | 有适用项却缺环境则报告未完成；不要求每位开发者在本机模拟 GitHub 平台 |
 | `make run-core` | 以隔离开发目录启动独立 Core，默认禁用真实接收端 | 不随测试套件启动常驻服务，不注册登录项 |
 | `make format` | 显式整理源码，非检查入口 | CI 只检查，不修改 PR 或自动提交 |
@@ -29,7 +32,7 @@
 
 Makefile 兼容本机已有 Make 3.81，仅做参数和退出码转发。逻辑集中在可单测的 Python 或平台脚本；路径可以含空格，固定工作目录，使用参数数组而非拼接 Shell。任何检查失败返回非零，区分业务失败和环境不具备，不允许后续打印日志覆盖退出码。
 
-**M5 开发期检查。** `make check-android-app` 可联网准备 Wrapper 和构建依赖，并运行 `:app:testDebugUnitTest`。`check-all` 直接使用已准备的 Wrapper 发行缓存及 `--offline` 重跑，强制重新执行且禁用构建缓存；对比运行前后 XML 的文件身份及时间，拒绝 NO-SOURCE 等留下的旧绿报表。核对三个测试类均有本轮用例、无失败、跳过或重复；基线比较包括用例名摘要。Actions 在已有 android 必需作业增加 SDK 准备和同一 App 单测。以上都不安装 APK 或连接设备。
+**M5 开发期检查。** `make check-android-app` 可联网准备 Wrapper 和构建依赖，并运行 `:app:testDebugUnitTest`。`check-all` 直接使用已准备的 Wrapper 发行缓存及 `--offline` 重跑，强制重新执行且禁用构建缓存；对比运行前后 XML 的文件身份及时间，拒绝 NO-SOURCE 等留下的旧绿报表。核对四个必需测试类（含 ReconciliationTest）均有本轮用例、无失败、跳过或重复；基线比较包括用例名摘要。Actions 在已有 android 必需作业增加 SDK 准备和同一 App 单测。以上都不安装 APK 或连接设备。
 
 **锁与离线**：实施时首次生成锁是单独的显式变更。常规准备使用 `uv sync --locked`，打包准备额外包含 bundle 组。准备完成后用 `uv lock --check --offline` 验锁，按已准备环境运行测试（例如 `uv run --offline --locked --no-sync python -m pytest` 之前独立执行相同依赖组的 `uv sync --check --offline --locked`，打包组追加 `--group bundle`）。不要让较小的测试组意外移除打包工具。定版脚本同时校验实际解释器、依赖版本和运行时 SQLite；只检查锁文件存在不够。开发环境和打包环境分开准备或固定相同依赖组。依赖获取可联网，**执行普通测试不应访问业务网络**；仅设置 uv 离线并不能阻止被测程序联网。
 

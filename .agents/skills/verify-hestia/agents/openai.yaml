@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hestia 离线验收"
+  short_description: "复验委托、记忆、跨端对账与提醒计数，区分本机测试和真机证据"
+  default_prompt: "使用 $verify-hestia 核验 Hestia 的 M5 离线对账和 B5 计数逻辑，列出尚缺的真机证据。"

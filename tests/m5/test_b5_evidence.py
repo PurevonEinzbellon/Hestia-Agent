@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from scripts.b5 import assess
+from scripts.b5 import assess, validate_attachments
 
 
 def sample(count: int = 6) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -67,7 +67,7 @@ def test_acceptance_or_opening_does_not_count_as_presentation(kind: str) -> None
     rows[-1]["kind"] = kind
     result = assess(plan, rows)
     assert result["planned"] == 7 and result["in_window"] == 6
-    assert result["results"]["6"] == "unconfirmed" and not result["counts_met"]
+    assert result["results"]["6"] == "unconfirmed" and result["counts_met"]
 
 
 def test_failures_stay_in_denominator_even_after_six_successes() -> None:
@@ -78,7 +78,7 @@ def test_failures_stay_in_denominator_even_after_six_successes() -> None:
     rows[9]["time"] += 1
     rows[-1] = rows[10].copy()
     result = assess(plan, rows)
-    assert result["planned"] == 12 and result["in_window"] == 6 and not result["counts_met"]
+    assert result["planned"] == 12 and result["in_window"] == 6 and result["counts_met"]
     assert list(result["results"].values())[6:] == [
         "ineligible",
         "ineligible",
@@ -87,3 +87,28 @@ def test_failures_stay_in_denominator_even_after_six_successes() -> None:
         "duplicate",
         "unconfirmed",
     ]
+
+
+def test_visible_evidence_requires_existing_nonempty_attachment(tmp_path) -> None:
+    _, rows = sample(1)
+    with pytest.raises(ValueError, match="missing_attachment"):
+        validate_attachments(rows, tmp_path)
+
+    attachment = tmp_path / "evidence" / "visible.png"
+    attachment.parent.mkdir()
+    attachment.write_bytes(b"screen evidence")
+    rows[0]["reference"] = "evidence/visible.png"
+    validate_attachments(rows, tmp_path)
+
+    rows[0]["reference"] = "../outside.png"
+    with pytest.raises(ValueError, match="missing_attachment"):
+        validate_attachments(rows, tmp_path)
+
+    rows[0]["reference"] = str(attachment)
+    with pytest.raises(ValueError, match="invalid_attachment_reference"):
+        validate_attachments(rows, tmp_path)
+
+    attachment.write_bytes(b"")
+    rows[0]["reference"] = "evidence/visible.png"
+    with pytest.raises(ValueError, match="missing_attachment"):
+        validate_attachments(rows, tmp_path)

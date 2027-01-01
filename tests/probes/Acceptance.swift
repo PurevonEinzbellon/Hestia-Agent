@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import ServiceManagement
 
-// Compiled only into the synthetic check/verification builds.
+// Compiled only into the check/verification builds. Never part of the ordinary app.
 @MainActor
 enum Acceptance {
     // Exercise the same transition as the UI. No system registration call,
@@ -303,9 +303,109 @@ enum Acceptance {
         print("M3 frozen: explicit and automatic capture, prefilled correction, local recall, dependency fences, deletion and restart OK")
     }
 
+    // Manual B3 cross-check. The caller creates a private, disposable HOME.
+    // No grant, arbitrary command, personal profile, or raw text on stdout.
+    private static func verifySelectedMemory() throws {
+        var stage = "setup"
+        defer { if stage != "done" { print("b3-stop=" + stage) } }
+        let env = ProcessInfo.processInfo.environment
+        guard Client.identifier == "org.hestia.m3a.check",
+              let home = env["HOME"], home.hasPrefix("/tmp/h3-"), home == env["TMPDIR"],
+              !FileManager.default.fileExists(atPath: Client.profile.path) else { throw ServiceError.failed }
+        stage = "input"
+        guard let line = readLine(), line.utf8.count <= 131072 else { throw ServiceError.failed }
+        let rows = try JSONDecoder().decode([[String]].self, from: Data(line.utf8))
+        guard rows.count == 10, rows.allSatisfy({ $0.count == 5 }) else { throw ServiceError.failed }
+        let list = Command(kind: "memory_list", offset: 0)
+        let history = Command(kind: "dialogue", offset: 0)
+        // A short answer key may occur in the generic refusal itself. Only
+        // the complete refusal with no reference counts as evidence-free.
+        let absent = "当前允许用于问答的本机记忆里没有足够依据；这不代表事情从未发生。"
+        func send(_ text: String) throws -> Reply {
+            var cmd = Command.write("say")
+            cmd.zone = "Asia/Shanghai"
+            cmd.text = text
+            return try Client.exchange(cmd)
+        }
+        func launch(resume: Bool) throws {
+            let status = Client.agent.status
+            guard status == .notRegistered || status == .notFound else { throw ServiceError.failed }
+            _ = try Client.start(resume: resume)
+        }
+        func restart() throws {
+            try Client.drain(explicit: true)
+            try launch(resume: true)
+        }
+        stage = "startup"
+        try launch(resume: false)
+        defer { try? Client.drain(explicit: true) }
+        guard try Client.exchange(history).grants?.isEmpty == true,
+              try Client.exchange(list).memories?.isEmpty == true else { throw ServiceError.failed }
+        stage = "write"
+        var sources = [String]()
+        for row in rows {
+            guard let source = try send(row[1]).receipt?.request_id else { throw ServiceError.failed }
+            sources.append(source)
+        }
+        _ = try send("记住：我参加了南城的白帆项目")
+        _ = try send("记住：我参加了北城联合实验室暑期举办的白帆项目")
+        stage = "restart"
+        try restart()
+        stage = "collision"
+        guard let items = try Client.exchange(list).memories,
+              let collision = try send("我上次参加的白帆项目在哪个地方？").memory_answer,
+              collision.status == "ambiguous", collision.references.isEmpty else { throw ServiceError.failed }
+        var stored = [Int](), correct = [Int](), off = [Int]()
+        for (i, row) in rows.enumerated() {
+            stage = "query-\(i + 1)"
+            let answer = try send(row[2]).memory_answer
+            guard let item = items.first(where: { $0.source_id == sources[i] }),
+                  item.fact_source == sources[i], item.revision == 1, item.reason == row[0],
+                  item.fact == row[4], !item.recall_blocked, !item.cloud_authorized else {
+                guard answer?.status == "none", answer?.text == absent,
+                      answer?.references.isEmpty == true else { throw ServiceError.failed }
+                continue
+            }
+            stored.append(i + 1)
+            let summary = item.fact.hasPrefix("我") ? String(item.fact.dropFirst()) : item.fact
+            let expected = row[0] == "experience"
+                ? "据本机保留的经历摘要，你\(summary)。"
+                : "据你明确保存的本机记忆：\(item.fact)。"
+            if let answer, answer.status == "supported", answer.references.count == 1,
+               answer.references[0].memory_id == item.id, answer.references[0].revision == 1,
+               answer.text == expected, answer.text.contains(row[3]) {
+                correct.append(i + 1)
+            } else if answer?.references.isEmpty != true { throw ServiceError.failed }
+        }
+        stage = "disable"
+        guard items.count == stored.count + 2 else { throw ServiceError.failed }
+        for item in items { _ = try Client.exchange(item.command("memory_disable", purpose: "recall")) }
+        try restart()
+        stage = "disabled"
+        let disabled = try Client.exchange(list).memories ?? []
+        guard disabled.count == items.count,
+              disabled.allSatisfy({ $0.recall_blocked && $0.revision == 2 }) else { throw ServiceError.failed }
+        for (i, row) in rows.enumerated() {
+            stage = "off-\(i + 1)"
+            guard let answer = try send(row[2]).memory_answer, answer.status == "none",
+                  answer.references.isEmpty, answer.text == absent else { throw ServiceError.failed }
+            off.append(i + 1)
+        }
+        stage = "usage"
+        let final = try Client.exchange(history)
+        guard final.usage?.isEmpty == true, final.grants?.isEmpty == true,
+              try Client.exchange(Client.snapshot).tasks?.isEmpty == true else { throw ServiceError.failed }
+        let data = try JSONEncoder().encode(["stored": stored, "correct": correct, "off": off])
+        stage = "done"
+        print(String(decoding: data, as: UTF8.self))
+    }
+
     static func run(_ name: String) throws {
         let reply: Reply
         switch name {
+        case "b3-selected":
+            try verifySelectedMemory()
+            return
         case "review-window":
             guard Client.identifier == "org.hestia.m3a.check" else { throw ServiceError.failed }
             let app = NSApplication.shared

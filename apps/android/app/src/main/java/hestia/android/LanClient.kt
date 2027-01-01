@@ -79,14 +79,25 @@ internal fun InputStream.line(limit: Int): String {
 internal sealed interface Reply {
     class Verify(val id: String) : Reply
     class Sample(val task: ReminderRecord) : Reply
+    data object Empty : Reply
+    data object Disabled : Reply
     data object Waiting : Reply
     data object Paired : Reply
     data object Revoked : Reply
     data object Denied : Reply
 }
 
+internal fun ReminderRecord.isProbeSample() =
+    target.matches(Regex("m5b-[0-9a-f]{12}")) && title == "M5B Core 连通测试" &&
+        handoff.generation == 0 && revision == 1 && controlVersion == 1 &&
+        handoff.phase == HandoffPhase.MAC_OWNED && !pending
+
 internal fun decode(verb: String, text: String): Reply = when {
     text == "denied" -> Reply.Denied
+    verb == "sync" && text == "disabled" -> Reply.Disabled
+    verb == "sync" && text == "empty" -> Reply.Empty
+    verb in setOf("sync", "saved", "act", "registered", "verify") && text.startsWith("event ") ->
+        BusinessReply.parse(text.drop(6))
     text == "waiting" && verb in listOf("confirm", "read", "status") -> Reply.Waiting
     text == "paired" && verb in listOf("confirm", "status") -> Reply.Paired
     text == "revoked" && verb == "revoke" -> Reply.Revoked
@@ -94,10 +105,7 @@ internal fun decode(verb: String, text: String): Reply = when {
         Reply.Verify(text.drop(7).also { require(attempt.matches(it)) })
     verb == "read" && text.startsWith("sample ") -> {
         val task = HandoffSnapshotParser.parse(text.drop(7)).tasks.single()
-        require(task.target.matches(Regex("m5b-[0-9a-f]{12}")) &&
-            task.title == "M5B Core 连通测试" && task.handoff.generation == 0 &&
-            task.revision == 1 && task.controlVersion == 1 &&
-            task.handoff.phase == HandoffPhase.MAC_OWNED && !task.pending)
+        require(task.isProbeSample())
         Reply.Sample(task)
     }
     else -> throw IOException("unexpected_reply")

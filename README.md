@@ -8,6 +8,8 @@
 
 ## M3 本机测试入口
 
+[B3 真实项目材料隔离回放](docs/engineering/B3-真实记忆体验验收.md)（2026-12-28）：混合代理集从 3/10 提升至 7/10，全部明确要求保存的同题对照为 10/10。三条普通完成陈述未自动入库。非本人自然试用通过，M4 未放行。自动检查仍只用合成数据。
+
 先按下方准备项目环境。Apple Silicon Mac 另需 Swift 6 和 macOS SDK。本机临时签名，不是发行签名或公证包。
 
 ```sh
@@ -39,8 +41,11 @@ M3 包含显式记忆、本机被动回忆、窄模板自动经历摘要和依�
 - `make check-m3b`：离线[本机回忆、改述、当前版本、用途隔离与无答案对照](tests/m3b/test_retrieval.py)。合成结果不是 B3 总体验收。
 - `make check-m3c`：离线验证[自动摘要正反例、开关与来源约束](tests/m3c/test_auto_summary.py)及[10 条合成改述](tests/m3c/test_b3_experience_replay.py)。
 - `make check-m3d`：离线验证[来源依赖、修订／删除栅栏、SQLite v6 迁移和旧快照恢复](tests/m3d/test_dependency_restore.py)。
-- `make check-m5`：离线验证[M5 Core 交接与 M5B 配对逻辑](tests/m5/test_m5b_pairing.py)。它不构建 APK、不连手机，也不代表 B5 通过。
-- `make pair-m5b`：选择 Mac Wi-Fi 接口后启动单设备局域网配对窗口。Android 扫描一次性码，两端核对短确认码；只读取隔离 Core 合成数据。它不连接日用库、不启用提醒调度或公网。
+- `make check-m5`：离线验证[M5 Core 交接、配对、业务登记与对账](tests/m5/test_m5c_reconciliation.py)及 M5B 配对套件。它不构建 APK、不连手机，也不代表 B5 通过。
+- `make pair-m5b`：启动单设备局域网配对窗口（默认 `en0`，可指定 `M5_INTERFACE`）。扫码后在两端分别核对、确认；手机可单独核对授权或读取合成样本。断线保留凭据，地址变化时通过 mDNS 寻址并复核原公钥。关窗停止监听，不撤销配对。
+- `make probe-m5b`：仅手动执行的 [Mac + iQOO 真机回归](docs/engineering/M5-同网与离线提醒.md#m5b-device)。会构建并安装 debug APK 与测试 APK，使用独立测试身份，验证丢回包、断线重连、进程重启、mDNS、丢钥和双向撤权。没有端口转发、业务提醒、通知调度或公网入口。
+- `make pair-m5c`：显式开启[M5C/M5D 隔离对账与手机系统登记](docs/engineering/M5-同网与离线提醒.md#m5d)。配对后在 Mac 创建隔离提醒，在手机同步、显式点“登记此提醒到手机并核实”；只在用户授予通知和精确闹钟权限后登记。使用独立持久化 M1 Book，不访问个人库。实际通知呈现与 B5 仍未验收。只做 M5B 测试时继续用 `make pair-m5b`。
+- `make probe-m5c`：同一轮安装后先回归 M5B，再用临时 Book 实测丢保存与控制回执、离线停催、取消冲突、跨实例隔离和撤权。需已授权的 ADB 设备与同一 Wi-Fi；不作为 B5 证据。
 - `make check-m2`：离线 [B2 与 X3](tests/m2/test_b2.py)、[授权和迟到回执](tests/m2/test_authority.py)、[外发与回执边界](tests/m2/test_closeout.py)、[隐私与引用范围](tests/m2/test_privacy.py)、[升级恢复](tests/m2/test_restart.py)。真实模型测试单独运行，见 [M2 记录](docs/engineering/M2-主对话与自然委托.md)。
 - `make check-m1`：独立跑 [B1 本地对照](tests/m1/test_book.py)、[崩溃与恢复](tests/m1/test_recovery.py)和[IPC](tests/m1/test_endpoint.py)，不申请系统权限。
 - `make check-macos`：除原样包和投影外，构建独立 check 标识的 M3 应用，在临时配置验证 Swift → 冻结 Core 的显式记忆、本机回忆、自动摘要、删除重启，并检查配置目录外的恢复 head 与 v6 记忆清单，不使用系统通知。普通双击版不包含测试驱动。
@@ -94,6 +99,7 @@ make check-all
 - `make check-android-app`：在 `apps/android` 工程运行 Android JVM 单元测试；`make build-android` 先跑该测试再构建 `apps/android/app/build/outputs/apk/debug/app-debug.apk`。这两个命令需要 JDK 17、Android SDK 36 和 Gradle Wrapper 8.13，不修改全局工具链。
 - `make install-android`：安装 debug APK 到已授权设备；`make smoke-android`：安装后启动 `hestia.android/.MainActivity` 并核对 resumed 状态。设备端的 USB 安装确认、系统通知权限和锁屏操作仍需人工确认，失败不得写成真机通过。
 - `make check` 仍只执行通用离线检查；`make check-all` 执行通用检查、Mac 冻结态（含专用临时子进程中断恢复）、两端投影和离线 Android App JVM 单测。Gradle 8.13 缓存或 SDK 缺失会失败，不静默跳过。样包、工具及缓存不入库。
+- `make run-android-zeroemu`：手动在 Apple Silicon 上启动项目内 zeroemu 0.7.0 与 Android 16 QPR2，自动安装并启动当前 debug APK，关闭模拟窗口结束。仅用于开发期界面和基础启动检查；模拟网络不能验证 Hestia Wi-Fi/mDNS 配对，不能替代 iQOO 的 M5/B5 真机证据。工具、SDK 镜像、模拟器数据和会话日志均留在项目忽略目录或用户 Library，不进入仓库。
 
 ## 运行 M0 隔离示例
 

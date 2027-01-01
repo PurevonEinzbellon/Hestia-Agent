@@ -15,7 +15,7 @@ LOCAL_JDK = ROOT / ".tools/kotlin/jdk-17.0.19+10/Contents/Home"
 LOCAL_SDK = ROOT / ".tools/android-sdk"
 PACKAGE = "hestia.android"
 RESULTS = ANDROID / "app/build/test-results/testDebugUnitTest"
-REQUIRED = {"HandoffSnapshotTest", "LanClientTest", "PairingFlowTest"}
+REQUIRED = {"HandoffSnapshotTest", "LanClientTest", "PairingFlowTest", "ReconciliationTest"}
 
 
 def tool(name: str) -> str:
@@ -141,6 +141,128 @@ def smoke(env: dict[str, str]) -> None:
     print(f"android smoke: {PACKAGE}/.MainActivity resumed; APK={APK}")
 
 
+def probe_readiness(env: dict[str, str]) -> None:
+    adb = tool("adb")
+    test_package = PACKAGE + ".test"
+    runner = ANDROID / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+    existing = subprocess.check_output(
+        [adb, "shell", "pm", "list", "packages", test_package], env=env, text=True
+    ).splitlines()
+    gradle(env, ":app:assembleDebugAndroidTest")
+    install(env)
+    subprocess.run([adb, "install", "-r", "-t", str(runner)], env=env, check=True)
+    try:
+        for test_class in ("M5dReadinessTest", "M5dChannelTest"):
+            subprocess.run(
+                [
+                    adb,
+                    "shell",
+                    "am",
+                    "instrument",
+                    "-w",
+                    "-e",
+                    "class",
+                    "hestia.android." + test_class,
+                    f"{test_package}/androidx.test.runner.AndroidJUnitRunner",
+                ],
+                cwd=ROOT,
+                env=env,
+                check=True,
+            )
+    finally:
+        if "package:" + test_package not in existing:
+            subprocess.run([adb, "uninstall", test_package], env=env, check=True)
+
+
+def probe_m5d_notification_state(env: dict[str, str]) -> None:
+    """Read only active notifications posted by Hestia's isolated M5D channel."""
+    adb = tool("adb")
+    test_package = PACKAGE + ".test"
+    runner = ANDROID / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+    existing = subprocess.check_output(
+        [adb, "shell", "pm", "list", "packages", test_package], env=env, text=True
+    ).splitlines()
+    gradle(env, ":app:assembleDebugAndroidTest")
+    install(env)
+    subprocess.run([adb, "install", "-r", "-t", str(runner)], env=env, check=True)
+    try:
+        subprocess.run(
+            [
+                adb,
+                "shell",
+                "am",
+                "instrument",
+                "-w",
+                "-e",
+                "class",
+                "hestia.android.M5dNotificationStateTest",
+                f"{test_package}/androidx.test.runner.AndroidJUnitRunner",
+            ],
+            cwd=ROOT,
+            env=env,
+            check=True,
+        )
+    finally:
+        if "package:" + test_package not in existing:
+            subprocess.run([adb, "uninstall", test_package], env=env, check=True)
+
+
+def probe_m5d_alarm_delivery(env: dict[str, str]) -> None:
+    """Exercise the system alarm receiver using a temporary, restored checkpoint."""
+    adb = tool("adb")
+    test_package = PACKAGE + ".test"
+    runner = ANDROID / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+    existing = subprocess.check_output(
+        [adb, "shell", "pm", "list", "packages", test_package], env=env, text=True
+    ).splitlines()
+    gradle(env, ":app:assembleDebug", ":app:assembleDebugAndroidTest")
+    install(env)
+    subprocess.run([adb, "install", "-r", "-t", str(runner)], env=env, check=True)
+    try:
+        subprocess.run(
+            [
+                adb,
+                "shell",
+                "am",
+                "instrument",
+                "-w",
+                "-e",
+                "class",
+                "hestia.android.M5dAlarmDeliveryTest",
+                f"{test_package}/androidx.test.runner.AndroidJUnitRunner",
+            ],
+            cwd=ROOT,
+            env=env,
+            check=True,
+        )
+    finally:
+        if "package:" + test_package not in existing:
+            subprocess.run([adb, "uninstall", test_package], env=env, check=True)
+
+
+def probe_device(env: dict[str, str], action: str) -> None:
+    adb = tool("adb")
+    test_package = PACKAGE + ".test"
+    runner = ANDROID / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+    existing = subprocess.check_output(
+        [adb, "shell", "pm", "list", "packages", test_package], env=env, text=True
+    ).splitlines()
+    gradle(env, ":app:testDebugUnitTest", ":app:assembleDebug", ":app:assembleDebugAndroidTest")
+    install(env)
+    subprocess.run([adb, "install", "-r", "-t", str(runner)], env=env, check=True)
+    try:
+        print("probe APK sha256=" + hashlib.sha256(APK.read_bytes()).hexdigest(), flush=True)
+        subprocess.run(
+            [ROOT / ".venv/bin/python", "-IB", ROOT / "scripts/m5b_probe.py", action],
+            cwd=ROOT,
+            env=env,
+            check=True,
+        )
+    finally:
+        if "package:" + test_package not in existing:
+            subprocess.run([adb, "uninstall", test_package], env=env, check=True)
+
+
 def main(action: str) -> None:
     env = environment()
     if action in ("test", "test-offline"):
@@ -153,11 +275,21 @@ def main(action: str) -> None:
         print(f"android install: {PACKAGE}")
     elif action == "smoke":
         smoke(env)
+    elif action in ("probe-m5b", "probe-m5c"):
+        probe_device(env, action)
+    elif action == "probe-m5d-readiness":
+        probe_readiness(env)
+    elif action == "probe-m5d-notification-state":
+        probe_m5d_notification_state(env)
+    elif action == "probe-m5d-alarm-delivery":
+        probe_m5d_alarm_delivery(env)
     else:
         raise SystemExit(f"unknown Android action: {action}")
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("usage: android.py test|test-offline|build|install|smoke")
+        raise SystemExit(
+            "usage: android.py test|test-offline|build|install|smoke|probe-m5b|probe-m5c|probe-m5d-readiness|probe-m5d-notification-state|probe-m5d-alarm-delivery"
+        )
     main(sys.argv[1])

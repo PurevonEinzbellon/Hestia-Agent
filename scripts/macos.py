@@ -298,6 +298,42 @@ def check_crash_recovery(app: Path, home: Path) -> None:
     require(not socket.exists() and (socket.parent / "stopped").is_file(), "重开后排空未完成")
 
 
+def check_pairing_panel(tmp: Path) -> None:
+    binary = tmp / "check-pairing"
+    subprocess.run(
+        [
+            "swiftc",
+            "-swift-version",
+            "6",
+            "-target",
+            "arm64-apple-macos15.0",
+            ROOT / "apps/macos/Pairing/main.swift",
+            "-o",
+            binary,
+        ],
+        check=True,
+        timeout=60,
+    )
+    event = json.loads((ROOT / "contracts/examples/v1/handoff/m5c.json").read_text())["event"]
+    text = subprocess.check_output(
+        [binary, "--check-event"], input=json.dumps(event), text=True, timeout=10
+    )
+    require(
+        all(
+            token in text
+            for token in (
+                event["instance_id"],
+                "已知晓（非完成）",
+                "旧交接版本失效",
+                "手机系统未登记",
+                "待核",
+            )
+        ),
+        "M5C 隔离对账卡与共享样例不一致",
+    )
+    print("M5C panel: shared event and stale handoff checked (no device)")
+
+
 def desktop(uv: Path, mode: str) -> None:
     output = ROOT / "build"
     output.mkdir(exist_ok=True)
@@ -327,6 +363,7 @@ def desktop(uv: Path, mode: str) -> None:
                 "随包 M3 资源不一致",
             )
         if mode == "check":
+            check_pairing_panel(Path(tmp))
             native = Path(tmp) / "check-settings"
             subprocess.run(
                 [

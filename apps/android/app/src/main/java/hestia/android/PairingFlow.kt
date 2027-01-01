@@ -7,6 +7,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
+internal class LostPhoneKey : IllegalStateException("phone_key_missing_or_changed")
+
 /** Include the current phone public key identity when comparing two UI snapshots.
  * The same Mac may be re-paired at precisely the same address. */
 internal data class Link(val endpoint: Endpoint, val phoneId: String, val attempt: String? = null) {
@@ -55,6 +57,13 @@ internal fun reconnect(
         fresh to send(fresh)
     }
 }
+
+/** Only a unique on-link Wi-Fi hint can be tried; it is not proof of identity. */
+internal fun resolvedHost(
+    original: Endpoint, hosts: List<String>, port: Int, reachable: (Endpoint) -> Boolean,
+): String? = hosts.distinct().filter { host ->
+    runCatching { reachable(original.copy(host = host, port = port)) }.getOrDefault(false)
+}.singleOrNull()
 
 /** Ignore duplicate discoveries and late callbacks after the bounded wait. */
 internal class Discovery(private val endpoint: Endpoint) {

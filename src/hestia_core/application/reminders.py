@@ -119,13 +119,20 @@ class Book:
         return await self.store.transaction(read)
 
     async def yield_to_phone(
-        self, session: Session, target: str, device_id: str, revision: int
+        self,
+        session: Session,
+        target: str,
+        device_id: str,
+        revision: int,
+        *,
+        authorized: Callable[[], bool] | None = None,
     ) -> Message:
         """Persist phase 1 before a trusted transport sends any activation.
 
         This application method is not part of the current local IPC contract.
-        A future adapter must bind the device identifier to an authenticated paired
-        session; this method deliberately does not treat the identifier as proof.
+        The M5C development adapter binds the device identifier to an authenticated
+        pairing and supplies a final, synchronous authority check for the writer.
+        The device identifier alone is not proof.
         """
 
         def yield_task(ledger: Ledger) -> Message:
@@ -173,6 +180,8 @@ class Book:
                     now=now,
                     has_unknown_effect=ledger.has_unknown_notice(key),
                 )
+            if authorized is not None and not authorized():
+                raise PermissionError("not_paired")
             updated = replace(task, handoff=assignment)
             ledger.put(self.principal, updated)
             return {
@@ -184,6 +193,93 @@ class Book:
             }
 
         return await self.store.transaction(yield_task)
+
+    def register_phone(
+        self,
+        ledger: Ledger,
+        session: Session,
+        target: str,
+        *,
+        device_id: str,
+        generation: int,
+        revision: int,
+        control_version: int,
+        registration_id: str,
+        authorized: Callable[[], bool],
+    ) -> Message:
+        """Commit phase 2 only for the paired phone's durable system receipt."""
+        self.verify(ledger, session, control=True)
+        if self.store.quarantined:
+            raise ValueError("restore_isolated")
+        task = ledger.reminder(Key(self.principal, target))
+        if not task:
+            raise ValueError("not_found")
+        if (
+            task.revision != revision
+            or task.control_version != control_version
+            or task.handoff.device_id != device_id
+            or device_id != session.session_id.removeprefix("m5c:")
+        ):
+            raise ValueError("stale_handoff")
+        now = int(self.clock.now().timestamp())
+        assignment = task.handoff.activate(
+            device_id=device_id,
+            generation=generation,
+            task_revision=revision,
+            control_version=control_version,
+            current_task_revision=task.revision,
+            current_control_version=task.control_version,
+            now=now,
+            registration_id=registration_id,
+        )
+        if not authorized():
+            raise PermissionError("not_paired")
+        updated = replace(task, handoff=assignment)
+        ledger.put(self.principal, updated)
+        return {"kind": "phone_registration", "target": target, "handoff": asdict(assignment)}
+
+    def verify_phone(
+        self,
+        ledger: Ledger,
+        session: Session,
+        target: str,
+        *,
+        generation: int,
+        revision: int,
+        control_version: int,
+        registration_id: str,
+        authorized: Callable[[], bool],
+    ) -> Message:
+        """Commit phase 3 after the same paired installation re-presents its receipt."""
+        self.verify(ledger, session, control=True)
+        if self.store.quarantined:
+            raise ValueError("restore_isolated")
+        task = ledger.reminder(Key(self.principal, target))
+        if not task:
+            raise ValueError("not_found")
+        assignment = task.handoff.verify(
+            generation=generation,
+            registration_id=registration_id,
+            current_task_revision=task.revision,
+            current_control_version=task.control_version,
+            now=int(self.clock.now().timestamp()),
+        )
+        if (
+            task.revision != revision
+            or task.control_version != control_version
+            or assignment.device_id != session.session_id.removeprefix("m5c:")
+            or assignment.task_revision != revision
+            or assignment.control_version != control_version
+            or not authorized()
+        ):
+            raise PermissionError("registration_mismatch")
+        updated = replace(task, handoff=assignment)
+        ledger.put(self.principal, updated)
+        return {
+            "kind": "phone_registration_verified",
+            "target": target,
+            "handoff": asdict(assignment),
+        }
 
     async def tick(self, *, ready: Callable[[], bool] | None = None) -> float:
         """Select just one current stage under the writer. Stale wakes have no authority."""

@@ -21,6 +21,11 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 
 class PairingFlowTest {
+    @Test fun operationFailureHintOnlyExposesBoundedDiagnosticCodes() {
+        assertEquals("verification_not_confirmed", operationFailureHint(IOException("verification_not_confirmed")))
+        assertEquals("IOException", operationFailureHint(IOException("Socket closed")))
+    }
+
     private val endpoint = Endpoint("192.168.3.8", 41857, "a".repeat(64))
     private val id = "b".repeat(32)
     private val candidate = Link(endpoint, "f".repeat(64), id)
@@ -114,6 +119,20 @@ class PairingFlowTest {
     }
 
     @Test
+    fun discovery_accepts_only_one_distinct_direct_private_ipv4() {
+        val first = "192.168.3.7"
+        val second = "192.168.3.9"
+        val hints = listOf("fe80::1", "8.8.8.8", "10.0.0.5", first, first)
+        assertEquals(first, resolvedHost(endpoint, hints, 41857) {
+            if (it.host == "10.0.0.5") throw IOException("no network")
+            true
+        })
+        assertNull(resolvedHost(endpoint, listOf(first, second), 41857) { true })
+        assertNull(resolvedHost(endpoint, listOf(first), 0) { true })
+        assertNull(resolvedHost(endpoint, listOf(first), 41857) { false })
+    }
+
+    @Test
     fun no_vpn_default_route_or_ambiguous_network() {
         val lan = LocalRoute("wifi", 24, true, false)
         val invalid = listOf(lan.copy(vpn = true), lan.copy(wifi = false), lan.copy(prefix = 0))
@@ -126,23 +145,81 @@ class PairingFlowTest {
         var stored: Link? = candidate
         var confirmation = CompletableDeferred<Reply>()
         var remote = Reply.Revoked as Reply
+        var authorization = Reply.Paired as Reply
+        var missing = false
+        var cache: HandoffSnapshot? = null
         var revocations = 0
         var erasures = 0
         var clearFails = false
         var clears = 0
         var beforeErase = {}
-        override fun saved() = stored
+        override fun saved(): Link? {
+            if (missing) throw LostPhoneKey()
+            return stored
+        }
         override fun join(invite: Invite) = error("no new key expected")
         override suspend fun confirm(): Reply {
             return confirmation.await().also { if (it == Reply.Paired) stored = candidate.copy(attempt = null) }
         }
+        override fun status(): Reply = authorization
         override fun read() = error("no sample expected")
         override fun revoke(): Reply { revocations++; return remote }
-        override fun forget() { beforeErase(); erasures++; stored = null }
-        override fun clear() { clears++; check(!clearFails) }
-        override fun load(): HandoffSnapshot? = null
+        override fun forget() { beforeErase(); erasures++; stored = null; missing = false }
+        override fun clear() { clears++; check(!clearFails); cache = null }
+        override fun load(): HandoffSnapshot? = cache
         override fun save(raw: String) = error("no sample expected")
         fun controller(scope: CoroutineScope) = PairingController(this, this, scope, Dispatchers.Unconfined)
+    }
+
+    @Test
+    fun status_never_reads_a_sample_or_invents_a_revocation() {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val phone = FakePhone()
+        phone.stored = candidate.copy(attempt = null)
+        val model = phone.controller(scope)
+        model.checkStatus()
+        assertTrue(model.panel.status.contains("已确认本机授权"))
+        assertNull(model.panel.record)
+        phone.authorization = Reply.Denied
+        model.checkStatus()
+        assertTrue(model.panel.status.contains("已拒绝"))
+        assertEquals(phone.stored, model.panel.link)
+        assertEquals(0, phone.erasures)
+        assertEquals(0, phone.revocations)
+        scope.cancel()
+    }
+
+    @Test
+    fun missing_key_requires_explicit_reset_without_remote_claim() {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val phone = FakePhone()
+        phone.missing = true
+        val model = phone.controller(scope)
+        assertTrue(model.panel.damaged && model.panel.status.contains("丢失"))
+        model.forget(remote = true)
+        model.join("not an invitation")
+        assertEquals(0, phone.erasures)
+        assertEquals(0, phone.revocations)
+        model.forget(remote = false)
+        assertEquals(1, phone.erasures)
+        assertFalse(model.panel.damaged)
+        assertTrue(model.panel.status.contains("需在 Mac 窗口撤销"))
+        scope.cancel()
+    }
+
+    @Test
+    fun a_valid_non_probe_cache_is_not_displayed_as_a_test_sample() {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val phone = FakePhone()
+        phone.stored = candidate.copy(attempt = null)
+        val task = ReminderRecord("demo", "unrelated", 1, 1, "mac", false,
+            HandoffRecord(HandoffPhase.MAC_OWNED, 0, null, 1, 1, null, null))
+        phone.cache = HandoffSnapshot(listOf(task))
+        val model = phone.controller(scope)
+        assertNull(model.panel.record)
+        assertNull(phone.cache)
+        assertEquals(0, phone.erasures)
+        scope.cancel()
     }
 
     @Test

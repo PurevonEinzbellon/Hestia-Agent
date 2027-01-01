@@ -30,6 +30,29 @@ _SELF_DETAIL = re.compile(
     r"|家(?:的)?(?:猫咪?|狗狗?|兔子|小猫|小狗)(?:名叫|叫|的名字是)[\u3400-\u9fffA-Za-z0-9·]{1,16}"
     r"|(?:收藏|(?:准备|打算|计划)(?:给(?:妈妈|爸爸|家人|自己|父母))?买)(?!了?$)[\u3400-\u9fffA-Za-z0-9· ]{1,48})"
 )
+# Only after a direct retention request or a reviewed correction, never an
+# automatic signal. Preserve the wording of a wish/plan, not a completed action.
+_LABEL = r"[\u3400-\u9fffA-Za-z0-9][\u3400-\u9fffA-Za-z0-9· ._-]{0,47}"
+_PROJECT_NOTE = re.compile(
+    rf"我(?:的(?:项目|应用|作品|工具)(?:名称)?(?:叫|名为|是){_LABEL}"
+    rf"|的(?:电脑|平板|手机|主机|笔记本|(?i:mac))保持{_LABEL}"
+    rf"|希望{_LABEL}更[\u3400-\u9fff]{{1,8}}"
+    rf"|希望(?:先确认|修正的是){_LABEL}"
+    rf"|希望{_LABEL}根据{_LABEL}(?:判断|切换)"
+    rf"|可以接受先{_LABEL}再{_LABEL}"
+    rf"|更看重(?:的是)?{_LABEL}而不是{_LABEL}"
+    rf"|(?:选了|选用|选择了|采用了){_LABEL}(?:作为|用作){_LABEL}"
+    rf"|会在{_LABEL}[前后](?:手动|自己)?(?:打开|启动|查看|检查|使用){_LABEL}"
+    rf"|已完成(?!了?$)了?{_LABEL}"
+    r"|(?:第一次|首次)(?:独立|自己)?把[\u3400-\u9fffA-Za-z0-9·]{1,32}做成了)"
+)
+_OTHER_OR_COMMAND = re.compile(
+    r"你|咱|我们|对方|室友|家人|父母|老师|老板|它|该应用|这个|那个|"
+    r"并|但|然后|接着|再帮|同时|删除|上传|发送|执行|运行命令|授权|帮忙|通知|转发|也要|给我|"
+    r"还要|发出|传出|外发|上云|禁用|禁止|停催|问问|似的|的话|假定|声称|据称|引用|举个例|"
+    r"同桌|邻居|同伴|爸|妈|姐|哥|弟|妹|联系|转告|告诉|删掉|安排|算了|作废|记得|"
+    r"发给|传给|发往|发到|先给|发邮件|分享给|给大家|转交|寄给|发我"
+)
 _UNCERTAIN = re.compile(
     r"[,，。;；!?！？:：、…【】《》]|假想|假装|万一|举例|例子|比方|比如|例如|可能|也许|大概|应该|"
     r"不确定|听说|觉得|似乎|猜|据说|说过|朋友|同事|同学|别人|他|她|提醒|记下|记住|"
@@ -72,10 +95,14 @@ def validate_fact(text: str) -> str:
     # Preserve explicit negative preferences literally; a denial of retention
     # anywhere else still makes the input ineligible.
     remainder = normalized.removeprefix("我不喜欢")
+    project = _PROJECT_NOTE.fullmatch(text) and not _OTHER_OR_COMMAND.search(normalized)
+    if project and normalized.startswith("我更看重"):
+        # Exempt the comparison itself, never a further denial or restriction.
+        remainder = remainder.replace("而不是", "", 1)
     if (
         not text.isprintable()
         or not 3 <= len(text) <= 160
-        or not (_SELF.match(text) or _SELF_DETAIL.fullmatch(text))
+        or not (_SELF.match(text) or _SELF_DETAIL.fullmatch(text) or project)
         or CONDITIONAL.search(normalized)
         or _UNCERTAIN.search(remainder)
         or restriction(text)
@@ -86,6 +113,13 @@ def validate_fact(text: str) -> str:
 
 def experience_summary(text: str) -> str | None:
     """Conservatively summarize one unambiguous first-person milestone locally."""
+    if _OTHER_OR_COMMAND.search(compact(text)):
+        return None
+    return _milestone_summary(text)
+
+
+def _milestone_summary(text: str) -> str | None:
+    """Keep legacy identities stable even if new captures require stronger evidence."""
     if (
         not 3 <= len(text) <= 160
         or _CREDENTIAL.search(compact(text))
@@ -123,7 +157,7 @@ def fact_key(text: str) -> str:
         text = "我第一次" + text.removeprefix("我首次")
     if "第一次" not in text and "终于" not in text:
         return text
-    if text.startswith("我") and (summary := experience_summary(text)):
+    if text.startswith("我") and (summary := _milestone_summary(text)):
         return expand_summary(summary)
     body = text.removeprefix("我")
     return expand_summary(body) if _COMPACT_MILESTONE.fullmatch(body) else text
